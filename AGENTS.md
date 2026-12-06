@@ -228,6 +228,9 @@ DefaultQueryTimeout = 5000  // milliseconds
 - **New wallet chain** → implement `wallet.WalletProvider` (`provider/wallet/provider.go`), register it with a `wallet.Dispatcher`, place in `provider/wallet/<chain>/`
 - **New storage backend** → implement `UserStore`/`TokenStore`/`CredentialStore`/`PATStore`, place in `store/<name>/`, run the `store/storetest` contracts against it. Optional stores: `OAuthIdentityStore` and `ChallengeStore` (OAuth; both backends implement them), `WalletIdentityStore` (wallet sign-in via `auth.WithWallet`; both backends implement it).
 - **Store errors** → return typed errors from `store/errors.go`; handler maps them to Connect codes via `errors.Is()`
+- **A user created with something it owns** (password, OAuth or wallet link) → one compound store method
+  (`CreateUserWithPassword`, `CreateUserWithOAuthIdentity`, `CreateUserWithWalletIdentity`), atomic in
+  every backend, with storetest cases; never `Create` followed by a second write and a compensating `Delete`
 - **Schema changes** → edit `schema.hcl`, then `make migrate-diff name=<what_changed>` and commit both — see Database
 - **Proto changes** → edit `api/auth/v1/auth.proto`, then `make gen` — never edit the generated files in `api/auth/v1/` directly
 - **Audit events** → emitted by `Handler` (it has the client IP), one slog record each with

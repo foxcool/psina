@@ -466,7 +466,7 @@ func TestOAuth_ConcurrentLinkWins(t *testing.T) {
 
 	// No user is left behind for the lost race.
 	_, err = memStore.GetByEmail(ctx, "fresh@example.com")
-	assert.True(t, errors.Is(err, store.ErrUserNotFound), "orphan user removed, got: %v", err)
+	assert.True(t, errors.Is(err, store.ErrUserNotFound), "the losing sign-in stores no user, got: %v", err)
 }
 
 // raceUsers hides an existing user from the first email lookup, as if a

@@ -140,6 +140,14 @@ func OAuthIdentities(t *testing.T, newStore NewBackend) {
 		assert.ErrorIs(t, err, store.ErrOAuthIdentityNotFound, "no link to another user")
 	})
 
+	t.Run("identity of another user is checked before the user id", func(t *testing.T) {
+		s := newStore(t)
+		taken, other := createUser(t, s), createUser(t, s)
+
+		err := s.CreateUserWithOAuthIdentity(ctx, &entity.User{ID: taken}, newIdentity(other, entity.ProviderTypeGoogle, "sub-42"))
+		assert.ErrorIs(t, err, store.ErrUserNotFound)
+	})
+
 	t.Run("list is per user, newest first", func(t *testing.T) {
 		s := newStore(t)
 		userID, other := createUser(t, s), createUser(t, s)

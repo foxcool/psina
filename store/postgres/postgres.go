@@ -980,15 +980,31 @@ func (s *Store) DeleteChallenge(ctx context.Context, nonce string) error {
 
 // --- CredentialStore implementation ---
 
+// CreateUserWithPassword creates a user and its password hash in one
+// transaction: a conflict on the user insert stores neither.
+func (s *Store) CreateUserWithPassword(ctx context.Context, user *entity.User, hash string) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := s.insertUser(ctx, tx, user); err != nil {
+			return err
+		}
+		return s.savePasswordHash(ctx, tx, user.ID, hash)
+	})
+}
+
 // SavePasswordHash stores a password hash for a user.
 func (s *Store) SavePasswordHash(ctx context.Context, userID, hash string) error {
+	return s.savePasswordHash(ctx, s.pool, userID, hash)
+}
+
+// savePasswordHash upserts a user's password hash through db.
+func (s *Store) savePasswordHash(ctx context.Context, db execer, userID, hash string) error {
 	query := fmt.Sprintf(`
 		INSERT INTO %s (user_id, password_hash, created_at, updated_at)
 		VALUES ($1, $2, NOW(), NOW())
 		ON CONFLICT (user_id) DO UPDATE SET password_hash = $2, updated_at = NOW()
 	`, s.tableLocalCredentials)
 
-	_, err := s.pool.Exec(ctx, query, userID, hash)
+	_, err := db.Exec(ctx, query, userID, hash)
 	if err != nil {
 		return insertError("save password hash", userID, err)
 	}

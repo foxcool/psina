@@ -132,6 +132,7 @@ type TokenStore interface {
 }
 
 type CredentialStore interface {
+    CreateUserWithPassword(ctx context.Context, user *entity.User, hash string) error // atomic: neither or both
     SavePasswordHash(ctx context.Context, userID, hash string) error
     GetPasswordHash(ctx context.Context, userID string) (string, error)
 }

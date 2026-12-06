@@ -684,6 +684,20 @@ func (s *Store) DeleteChallenge(ctx context.Context, nonce string) error {
 
 // --- CredentialStore implementation ---
 
+// CreateUserWithPassword creates a user and its password hash under one lock
+// hold: the conflict check runs before either is stored.
+func (s *Store) CreateUserWithPassword(ctx context.Context, user *entity.User, hash string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if err := s.userConflict(user); err != nil {
+		return err
+	}
+	s.insertUser(user)
+	s.passwordHashes[user.ID] = hash
+	return nil
+}
+
 // SavePasswordHash stores a password hash for a user.
 func (s *Store) SavePasswordHash(ctx context.Context, userID, hash string) error {
 	s.mu.Lock()

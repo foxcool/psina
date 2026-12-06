@@ -12,9 +12,13 @@ Lightweight, embeddable authentication service for Go microservices.
 
 - **Dual deployment** — embed as Go library or run as standalone microservice
 - **Connect RPC** — gRPC + HTTP/JSON on same port, curl-friendly
-- **Stateless JWT** — RS256 with JWKS endpoint for gateway validation
+- **Stateless JWT validation** — RS256/ES256 with JWKS endpoint for gateway validation
 - **Refresh token rotation** — automatic token family revocation on reuse detection
 - **Personal access tokens** — opaque, revocable `psn_` tokens for machine clients
+- **OAuth sign-in** — Google (OIDC) and GitHub, PKCE and browser-bound state; a provider-verified email takes over an unclaimed password account
+- **Wallet sign-in** — Sign-In with Ethereum (EIP-4361) on EVM chains, email-less accounts
+- **Roles** — opaque strings in the JWT and the Verify response; authorization stays in your app
+- **Audit events** — sign-ins, sessions and PAT changes as structured log records ([docs/audit.md](docs/audit.md))
 - **Gateway-ready** — Traefik ForwardAuth, KrakenD JWKS, any OIDC-compatible gateway
 
 ## Quick Start
@@ -26,6 +30,12 @@ Lightweight, embeddable authentication service for Go microservices.
 docker run -p 8080:8080 -e PSINA_DEV=true ghcr.io/foxcool/psina:latest
 
 # Production (PostgreSQL + persistent JWT key)
+# 1. Apply schema migrations; run this on every upgrade, before the new version starts
+docker run --rm --entrypoint atlas ghcr.io/foxcool/psina:latest migrate apply \
+  --url "postgres://user:pass@host:5432/psina?sslmode=disable" \
+  --dir file:///migrations --revisions-schema atlas
+
+# 2. Start the service
 docker run -p 8080:8080 \
   -e PSINA_DB_URL="postgres://user:pass@host:5432/psina?sslmode=disable" \
   -e PSINA_JWT_PRIVATEKEYPATH="/keys/jwt.pem" \
@@ -50,6 +60,9 @@ PSINA_JWT_PRIVATEKEYPATH=jwt.pem ./psina
 
 Without `PSINA_DEV=true`, an empty `PSINA_DB_URL` or a missing JWT key is a
 startup error: either fallback loses every account and session on restart.
+A database created by `atlas schema apply` (psina before 0.7.0) is baselined
+once before its first `migrate apply`; see
+[docs/development.md](docs/development.md), Database Schema.
 
 ### Embed in your application
 
@@ -259,9 +272,10 @@ siblings minted within the leeway.
 
 ### Production Checklist
 
-- [ ] Use persistent RSA key (`PSINA_JWT_PRIVATEKEYPATH`)
-- [ ] Use PostgreSQL (`PSINA_DB_URL`)
+- [ ] Use a persistent JWT key, RSA or EC (`PSINA_JWT_PRIVATEKEYPATH`)
+- [ ] Use PostgreSQL (`PSINA_DB_URL`) and run `atlas migrate apply` before each upgrade starts
 - [ ] Enable TLS termination (reverse proxy)
+- [ ] Behind a proxy, set `PSINA_SERVER_TRUSTEDPROXIES` to a network only the proxy and psina share, or audit records log the proxy's IP
 - [ ] Set up rate limiting at the gateway (built-in limits are on the roadmap)
 - [ ] Ship audit events (`audit=true` records on stdout) to a log collector — see [docs/audit.md](docs/audit.md)
 
@@ -281,6 +295,7 @@ http:
         authResponseHeaders:
           - "X-User-Id"
           - "X-User-Email"
+          - "X-User-Roles"
 ```
 
 ### KrakenD JWKS
@@ -310,7 +325,7 @@ See [deploy/examples/](deploy/examples/) for complete configurations, and
 ## Development
 
 ```bash
-# Prerequisites: Go 1.24+, Docker, make
+# Prerequisites: Go 1.26+, Docker, make
 
 # Start dev environment (postgres + hot reload)
 make up
@@ -351,8 +366,10 @@ See [docs/architecture.md](docs/architecture.md) for details.
 | v0.4 | Atomic refresh rotation with a duplicate-refresh leeway | ✅ Released |
 | v0.5 | OAuth sign-in: Google (PKCE, OIDC nonce, browser-bound state), GitHub | ✅ Released |
 | v0.6 | Web3 wallet auth: SIWE (EIP-4361) for EVM chains | ✅ Released |
-| v0.7 | Rate limiting, Prometheus metrics, audit logging | 📋 Planned |
-| v0.8 | Passkeys (WebAuthn), TOTP 2FA | 📋 Planned |
+| v0.7 | Audit logging, versioned migrations (breaking), trusted proxies for the client IP (breaking) | ✅ Released |
+| v0.8 | A provider-verified email takes over an unclaimed password account (breaking: `autoLinkEmail`, `OAuthIdentityStore`) | ✅ Released |
+| v0.9 | Rate limiting, Prometheus metrics | 📋 Planned |
+| later | Passkeys (WebAuthn), TOTP 2FA | 📋 Planned |
 | v1.0 | Stable API | 📋 Planned |
 
 ## License

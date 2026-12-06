@@ -31,6 +31,13 @@ Implemented:
 - User roles as opaque strings in the JWT and Verify response
 - OAuth 2.0 / OIDC sign-in with PKCE and browser-bound state (Google, GitHub)
 - Web3 wallet sign-in with SIWE (EIP-4361) on EVM chains
+- A provider-verified email takes over a password account that has no linked
+  identity: local registration never verifies the email, so the password is
+  dropped and its sessions and PATs ended in one store transaction, and a
+  credential epoch refuses tokens issued before it
+  ([audit.md, `password.dropped`](audit.md#passworddropped))
+- Versioned schema migrations (Atlas): `schema.hcl` is authored, `migrations/`
+  is what instances run
 - JWKS endpoint for gateway validation
 - Traefik ForwardAuth integration
 - Audit events for sign-ins, logouts, refused refreshes and PAT changes as
@@ -45,7 +52,8 @@ Planned (release order in the [README roadmap](../README.md#roadmap)):
 
 - Token validation < 10ms (in-memory JWKS cache)
 - Auth flow < 100ms
-- Horizontal scalability (stateless)
+- Horizontal scalability: access-token validation is stateless; sessions,
+  PATs and OAuth state live in the shared database
 - Single binary deployment
 
 ### 1.2 Quality Goals
@@ -140,7 +148,6 @@ graph TB
     end
     
     Application -->|JWT with user_id + claims| psina
-    Application -->|DeleteUser userID - primitive| psina
     
     style Application fill:#e1f5ff
     style psina fill:#fff4e1
@@ -161,25 +168,8 @@ graph TB
 - Resource ownership checks
 - Multi-service orchestration (e.g., cleanup before user deletion)
 
-**Example Authorization Flow:**
-
-```go
-// Application enforces authorization
-func (app *Service) DeleteUser(ctx context.Context, targetUserID string) error {
-    currentUserID := getUserID(ctx)
-    
-    // Authorization - application's responsibility
-    if !app.canDeleteUser(currentUserID, targetUserID) {
-        return ErrForbidden
-    }
-    
-    // Business cleanup - application's responsibility
-    app.cleanupUserData(targetUserID)
-    
-    // Authentication primitive - psina's responsibility
-    return app.psinaClient.DeleteUser(ctx, targetUserID)
-}
-```
+psina has no user-deletion RPC yet; an embedding application calls
+`UserStore.Delete`, which drops everything the user owns.
 
 ---
 
@@ -190,7 +180,8 @@ func (app *Service) DeleteUser(ctx context.Context, targetUserID string) error {
 - **Hexagonal Architecture**: Domain isolated from adapters
 - **Plugin System**: Providers as pluggable modules
 - **Dual Deployment**: Library (import the packages) or microservice (cmd/)
-- **Stateless JWT**: No session storage required
+- **Stateless access tokens**: `Verify` checks a JWT without a database read;
+  refresh sessions, PATs and the credential epoch are stored
 - **Single Port**: gRPC + HTTP/JSON + gRPC-Web via Connect RPC
 
 ### 4.2 Technology Choices
@@ -200,7 +191,7 @@ func (app *Service) DeleteUser(ctx context.Context, targetUserID string) error {
 | RPC           | Connect RPC     | gRPC + HTTP/JSON, same port, no proxy    |
 | JWT signing   | RS256 / ES256   | Asymmetric, gateways validate w/o secret |
 | Password hash | Argon2id        | Current best practice                    |
-| Protobuf      | buf (local)     | OpenAPI 3.1 via connect-openapi          |
+| Protobuf      | buf (local)     | Lint and breaking-change check in CI     |
 | Schema        | Atlas           | HCL source, generated versioned SQL      |
 
 ### 4.3 Why Connect RPC
@@ -223,7 +214,6 @@ Benefits:
 
 - curl-friendly: `curl -d '{...}' http://psina/auth.v1.AuthService/Login`
 - Standard net/http middleware works
-- OpenAPI 3.1 (grpc-gateway only has 2.0)
 
 ### 4.4 Personal Access Tokens
 

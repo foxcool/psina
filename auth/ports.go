@@ -181,6 +181,13 @@ type ChallengeStore interface {
 // CredentialStore handles password hash persistence for local auth.
 // This is separated from UserStore to maintain clean architecture.
 type CredentialStore interface {
+	// CreateUserWithPassword creates a user together with its password hash,
+	// atomically: on any error neither is stored. A user stored before its
+	// hash is an account without a password, which an OAuth sign-in links
+	// without a takeover; the hash saved next would then sit beside that link.
+	// Returns store.ErrUserExists on an ID or email conflict.
+	CreateUserWithPassword(ctx context.Context, user *entity.User, hash string) error
+
 	// SavePasswordHash stores a password hash for a user.
 	SavePasswordHash(ctx context.Context, userID, hash string) error
 

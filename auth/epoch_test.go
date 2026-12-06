@@ -271,15 +271,15 @@ func TestTakeover_PATListRacingClaimRefused(t *testing.T) {
 	assert.Nil(t, resp, "no rows for a stale session")
 }
 
-// The takeover commits after Register saved the password and before it saved
-// the session: the registrant gets no session.
+// The takeover commits after the provider created the account with its
+// password and before Register saved the session: the registrant gets no
+// session.
 func TestTakeover_RegisterRacingClaimRefused(t *testing.T) {
 	ctx := context.Background()
 	memStore := memory.New()
 	tokens := &recordingTokens{Store: memStore}
 	provider := &mockProvider{registerFn: func(ctx context.Context, req *entity.RegisterRequest) (*entity.Identity, error) {
-		require.NoError(t, memStore.Create(ctx, &entity.User{ID: "user-123", Email: req.Email}))
-		require.NoError(t, memStore.SavePasswordHash(ctx, "user-123", "hash"))
+		require.NoError(t, memStore.CreateUserWithPassword(ctx, &entity.User{ID: "user-123", Email: req.Email}, "hash"))
 		claimFunc(t, memStore)(ctx)
 		return &entity.Identity{UserID: "user-123", Email: req.Email, Provider: entity.ProviderTypeLocal}, nil
 	}}

@@ -375,10 +375,9 @@ func (s *Service) createOAuthUser(ctx context.Context, provider, externalID, ema
 // linkOAuthUser attaches a provider account to an existing user found by
 // email (auto-link). The store decides, atomically with the link, whether the
 // account holds a password to drop or is refused (ClaimAccountWithOAuthIdentity),
-// so a password saved concurrently is not missed.
-// shortcut: Register saves the password after creating the user, so a link
-// landing between the two leaves both; closing it needs Register to create the
-// user with its password atomically.
+// so a password saved concurrently is not missed. Register stores the user
+// and its password in one write (CreateUserWithPassword), so no sign-in can
+// link an account between the two and leave the password beside the link.
 func (s *Service) linkOAuthUser(ctx context.Context, user *entity.User, provider, externalID, email string) (*entity.User, oauthUserOrigin, error) {
 	if s.oauthConfig.DisableAutoLinkEmail {
 		return nil, oauthUserExisting, &accountError{accountChange{userID: user.ID}, ErrOAuthLinkDisabled}

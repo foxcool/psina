@@ -144,12 +144,12 @@ func TestProvider_PasswordHashing(t *testing.T) {
 	assert.NotEqual(t, hash1, hash2, "Password hashes should differ due to random salts")
 }
 
-// failingCredentialStore always fails on SavePasswordHash
+// failingCredentialStore fails every credential write and read.
 type failingCredentialStore struct {
 	auth.CredentialStore
 }
 
-func (f *failingCredentialStore) SavePasswordHash(ctx context.Context, userID, hash string) error {
+func (f *failingCredentialStore) CreateUserWithPassword(ctx context.Context, user *entity.User, hash string) error {
 	return errDBDown
 }
 
@@ -157,32 +157,58 @@ func (f *failingCredentialStore) GetPasswordHash(ctx context.Context, userID str
 	return "", errDBDown
 }
 
-func TestProvider_RegisterCompensatingDelete(t *testing.T) {
-	userStore := memory.New()
-	credStore := &failingCredentialStore{}
-	provider := local.New(userStore, credStore)
+// A failing account write reaches the caller unmasked.
+func TestProvider_RegisterStoreFailure(t *testing.T) {
+	provider := local.New(memory.New(), &failingCredentialStore{})
 
-	req := &entity.RegisterRequest{
+	_, err := provider.Register(context.Background(), &entity.RegisterRequest{
 		Email:    "test@example.com",
 		Password: "SecurePassword123!",
-	}
+	})
+	require.ErrorIs(t, err, errDBDown)
+	assert.NotErrorIs(t, err, psinastore.ErrUserExists)
+}
 
-	// Registration should fail due to credential store error
-	_, err := provider.Register(context.Background(), req)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "store password")
+// noTwoStepWrites refuses the separate user and password writes, so Register
+// passes only through the atomic CreateUserWithPassword.
+type noTwoStepWrites struct {
+	*memory.Store
+}
 
-	// User should NOT exist (compensating delete worked)
-	_, err = userStore.GetByEmail(context.Background(), "test@example.com")
-	assert.Error(t, err, "user should be deleted after credential store failure")
+var errTwoStepWrite = errors.New("user and password written separately")
+
+func (noTwoStepWrites) Create(context.Context, *entity.User) error { return errTwoStepWrite }
+
+func (noTwoStepWrites) SavePasswordHash(context.Context, string, string) error {
+	return errTwoStepWrite
+}
+
+// Register stores the password with the user in one write: an OAuth claim
+// right after sees a password account and takes it over instead of linking
+// beside it.
+func TestProvider_RegisterStoresPasswordWithUser(t *testing.T) {
+	ctx := context.Background()
+	mem := memory.New()
+	strict := noTwoStepWrites{mem}
+	provider := local.New(strict, strict)
+
+	identity, err := provider.Register(ctx, &entity.RegisterRequest{Email: "a@example.com", Password: "SecurePassword123!"})
+	require.NoError(t, err)
+
+	epoch, err := mem.ClaimAccountWithOAuthIdentity(ctx, &entity.OAuthIdentity{
+		ID: "00000000-0000-0000-0000-000000000001", UserID: identity.UserID,
+		Provider: entity.ProviderTypeGoogle, ExternalID: "sub-1",
+	})
+	require.NoError(t, err)
+	assert.NotNil(t, epoch, "the claim drops the password")
+	_, err = mem.GetPasswordHash(ctx, identity.UserID)
+	assert.ErrorIs(t, err, psinastore.ErrCredentialNotFound)
 }
 
 // brokenUserStore fails every call it overrides; the rest delegate to the embedded store.
 type brokenUserStore struct {
 	auth.UserStore
 	failGetByEmail bool
-	failDelete     bool
-	created        bool
 }
 
 var errDBDown = errors.New("database connection lost")
@@ -192,18 +218,6 @@ func (b *brokenUserStore) GetByEmail(ctx context.Context, email string) (*entity
 		return nil, errDBDown
 	}
 	return b.UserStore.GetByEmail(ctx, email)
-}
-
-func (b *brokenUserStore) Create(ctx context.Context, user *entity.User) error {
-	b.created = true
-	return b.UserStore.Create(ctx, user)
-}
-
-func (b *brokenUserStore) Delete(ctx context.Context, id string) error {
-	if b.failDelete {
-		return errDBDown
-	}
-	return b.UserStore.Delete(ctx, id)
 }
 
 func TestProvider_StorageFailuresAreNotMasked(t *testing.T) {
@@ -217,7 +231,8 @@ func TestProvider_StorageFailuresAreNotMasked(t *testing.T) {
 		_, err := provider.Register(ctx, &entity.RegisterRequest{Email: "a@example.com", Password: "SecurePassword123!"})
 		require.ErrorIs(t, err, errDBDown)
 		assert.NotErrorIs(t, err, psinastore.ErrUserExists)
-		assert.False(t, users.created, "must not create a user when the duplicate check failed")
+		_, err = mem.GetByEmail(ctx, "a@example.com")
+		assert.ErrorIs(t, err, psinastore.ErrUserNotFound, "must not create a user when the duplicate check failed")
 	})
 
 	t.Run("authenticate user lookup failure", func(t *testing.T) {
@@ -238,20 +253,6 @@ func TestProvider_StorageFailuresAreNotMasked(t *testing.T) {
 		require.ErrorIs(t, err, errDBDown)
 		assert.NotErrorIs(t, err, auth.ErrInvalidCredentials)
 	})
-}
-
-func TestProvider_RegisterRollbackFailureIsLogged(t *testing.T) {
-	var buf bytes.Buffer
-	prev := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
-	t.Cleanup(func() { slog.SetDefault(prev) })
-
-	mem := memory.New()
-	provider := local.New(&brokenUserStore{UserStore: mem, failDelete: true}, &failingCredentialStore{})
-
-	_, err := provider.Register(context.Background(), &entity.RegisterRequest{Email: "a@example.com", Password: "SecurePassword123!"})
-	require.Error(t, err)
-	assert.Contains(t, buf.String(), "rollback of user without credentials failed")
 }
 
 // The handler maps service sentinels to Connect codes; this guards the whole chain

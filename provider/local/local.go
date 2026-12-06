@@ -7,7 +7,6 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"log/slog"
 	"strings"
 
 	"github.com/foxcool/psina/auth"
@@ -59,7 +58,7 @@ func (p *Provider) Register(ctx context.Context, req *entity.RegisterRequest) (*
 		return nil, fmt.Errorf("%w: password required", auth.ErrPasswordTooShort)
 	}
 
-	// Fast path for the common duplicate; Create still enforces uniqueness on a race.
+	// Fast path for the common duplicate; CreateUserWithPassword still enforces uniqueness on a race.
 	_, err := p.userStore.GetByEmail(ctx, req.Email)
 	switch {
 	case err == nil:
@@ -79,19 +78,10 @@ func (p *Provider) Register(ctx context.Context, req *entity.RegisterRequest) (*
 		Email: req.Email,
 	}
 
-	// Create user
-	if err := p.userStore.Create(ctx, user); err != nil {
+	// One write: a user stored without its password could be linked by an
+	// OAuth sign-in before the password lands (see CreateUserWithPassword).
+	if err := p.credentialStore.CreateUserWithPassword(ctx, user, passwordHash); err != nil {
 		return nil, fmt.Errorf("create user: %w", err)
-	}
-
-	// Store password hash with compensating delete on failure
-	if err := p.credentialStore.SavePasswordHash(ctx, user.ID, passwordHash); err != nil {
-		// Rollback: an orphaned user without credentials blocks re-registration of the email.
-		if delErr := p.userStore.Delete(ctx, user.ID); delErr != nil {
-			slog.ErrorContext(ctx, "rollback of user without credentials failed",
-				"user_id", user.ID, "error", delErr)
-		}
-		return nil, fmt.Errorf("store password: %w", err)
 	}
 
 	return &entity.Identity{

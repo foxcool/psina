@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"log/slog"
 	"strings"
 	"time"
 
@@ -240,11 +239,7 @@ func (s *Service) resolveWalletUser(ctx context.Context, chain, addr string) (*e
 	}
 	now := s.now()
 	user = &entity.User{ID: id.String(), CreatedAt: now, UpdatedAt: now}
-	if err := s.userStore.Create(ctx, user); err != nil {
-		return nil, false, fmt.Errorf("create user: %w", err)
-	}
-
-	err = s.walletIdentities.SaveWalletIdentity(ctx, &entity.WalletIdentity{
+	err = s.walletIdentities.CreateUserWithWalletIdentity(ctx, user, &entity.WalletIdentity{
 		ID:        uuid.NewString(),
 		UserID:    user.ID,
 		Chain:     chain,
@@ -254,25 +249,13 @@ func (s *Service) resolveWalletUser(ctx context.Context, chain, addr string) (*e
 	if err == nil {
 		return user, true, nil
 	}
-
-	s.discardWalletUser(ctx, user.ID)
-	// A concurrent first sign-in with the same wallet linked it first.
+	// A concurrent first sign-in with the same wallet linked it first; the
+	// failed create stored nothing.
 	if errors.Is(err, store.ErrWalletIdentityExists) {
 		user, err := s.walletIdentityUser(ctx, chain, addr)
 		return user, false, err
 	}
-	return nil, false, fmt.Errorf("save wallet identity: %w", err)
-}
-
-// discardWalletUser undoes a user created for a sign-in whose wallet link
-// failed. Unlike the OAuth case nothing else can have linked it meanwhile:
-// the user has no email to be found by. Runs detached from ctx so a
-// cancelled request still cleans up.
-func (s *Service) discardWalletUser(ctx context.Context, userID string) {
-	ctx = context.WithoutCancel(ctx)
-	if err := s.userStore.Delete(ctx, userID); err != nil {
-		slog.ErrorContext(ctx, "delete user after failed wallet link", "user_id", userID, "error", err)
-	}
+	return nil, false, fmt.Errorf("create wallet user: %w", err)
 }
 
 // walletIdentityUser loads the user linked to a wallet. Returns

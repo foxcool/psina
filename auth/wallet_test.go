@@ -299,59 +299,62 @@ func TestWallet_RequestErrors(t *testing.T) {
 	}
 }
 
-// hookWalletIdentities runs onSave instead of the store's SaveWalletIdentity.
+// hookWalletIdentities runs onCreate instead of the store's
+// CreateUserWithWalletIdentity.
 type hookWalletIdentities struct {
 	WalletIdentityStore
-	onSave func(ctx context.Context, identity *entity.WalletIdentity) error
+	onCreate func(ctx context.Context, user *entity.User, identity *entity.WalletIdentity) error
 }
 
-func (h *hookWalletIdentities) SaveWalletIdentity(ctx context.Context, identity *entity.WalletIdentity) error {
-	return h.onSave(ctx, identity)
+func (h *hookWalletIdentities) CreateUserWithWalletIdentity(ctx context.Context, user *entity.User, identity *entity.WalletIdentity) error {
+	return h.onCreate(ctx, user, identity)
 }
 
 func TestWallet_FirstSignInLinkFailures(t *testing.T) {
 	ctx := context.Background()
 	signer := newTestSigner(t, evmtest.Key0)
-	errSave := errors.New("db down")
+	errCreate := errors.New("db down")
 
+	type createFunc = func(context.Context, *entity.User, *entity.WalletIdentity) error
 	tests := []struct {
 		name string
-		// onSave simulates what happens when the new user's link is saved.
-		onSave   func(t *testing.T, m *memory.Store) func(context.Context, *entity.WalletIdentity) error
+		// onCreate simulates what happens when the new user and its link are created.
+		onCreate func(t *testing.T, m *memory.Store) createFunc
 		wantErr  error
 		wantUser string // the user signed in on success
 	}{
 		{
+			// The winner's link lands first; the real store then refuses this
+			// sign-in's create as a whole.
 			name: "concurrent first sign-in won",
-			onSave: func(t *testing.T, m *memory.Store) func(context.Context, *entity.WalletIdentity) error {
-				return func(ctx context.Context, id *entity.WalletIdentity) error {
-					require.NoError(t, m.Create(ctx, &entity.User{ID: "winner"}))
-					require.NoError(t, m.SaveWalletIdentity(ctx, &entity.WalletIdentity{
+			onCreate: func(t *testing.T, m *memory.Store) createFunc {
+				return func(ctx context.Context, user *entity.User, id *entity.WalletIdentity) error {
+					require.NoError(t, m.CreateUserWithWalletIdentity(ctx, &entity.User{ID: "winner"}, &entity.WalletIdentity{
 						ID: "w", UserID: "winner", Chain: id.Chain, Address: id.Address,
 					}))
-					return m.SaveWalletIdentity(ctx, id)
+					return m.CreateUserWithWalletIdentity(ctx, user, id)
 				}
 			},
 			wantUser: "winner",
 		},
 		{
-			name: "save fails",
-			onSave: func(*testing.T, *memory.Store) func(context.Context, *entity.WalletIdentity) error {
-				return func(context.Context, *entity.WalletIdentity) error { return errSave }
+			name: "create fails",
+			onCreate: func(*testing.T, *memory.Store) createFunc {
+				return func(context.Context, *entity.User, *entity.WalletIdentity) error { return errCreate }
 			},
-			wantErr: errSave,
+			wantErr: errCreate,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			memStore := memory.New()
-			var created string
+			var attempted string
 			hooked := &hookWalletIdentities{WalletIdentityStore: memStore}
-			onSave := tt.onSave(t, memStore)
-			hooked.onSave = func(ctx context.Context, id *entity.WalletIdentity) error {
-				created = id.UserID
-				return onSave(ctx, id)
+			onCreate := tt.onCreate(t, memStore)
+			hooked.onCreate = func(ctx context.Context, user *entity.User, id *entity.WalletIdentity) error {
+				attempted = user.ID
+				return onCreate(ctx, user, id)
 			}
 			svc := newWalletService(t, memStore, hooked)
 
@@ -364,9 +367,9 @@ func TestWallet_FirstSignInLinkFailures(t *testing.T) {
 				assert.False(t, res.IsNewUser)
 			}
 
-			require.NotEmpty(t, created)
-			_, err = memStore.GetByID(ctx, created)
-			assert.True(t, errors.Is(err, store.ErrUserNotFound), "the unlinked user is discarded, got %v", err)
+			require.NotEmpty(t, attempted)
+			_, err = memStore.GetByID(ctx, attempted)
+			assert.True(t, errors.Is(err, store.ErrUserNotFound), "the losing sign-in stores no user, got %v", err)
 		})
 	}
 }

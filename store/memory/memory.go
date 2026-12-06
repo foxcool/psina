@@ -445,12 +445,13 @@ func (s *Store) CreateUserWithOAuthIdentity(ctx context.Context, user *entity.Us
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	// Same order as the postgres inserts: user first.
-	if err := s.userConflict(user); err != nil {
-		return err
-	}
+	// Same order as postgres: the link's owner first (checked before its
+	// transaction), then the user insert, then the link insert.
 	if identity.UserID != user.ID {
 		return fmt.Errorf("%w: %s", store.ErrUserNotFound, identity.UserID)
+	}
+	if err := s.userConflict(user); err != nil {
+		return err
 	}
 	if err := s.oauthIdentityConflict(identity); err != nil {
 		return err
@@ -580,17 +581,53 @@ func (s *Store) SaveWalletIdentity(ctx context.Context, identity *entity.WalletI
 	if err := s.requireUser(identity.UserID); err != nil {
 		return err
 	}
-	key := walletKey{identity.Chain, identity.Address}
-	if _, exists := s.walletIdentities[key]; exists {
+	if err := s.walletIdentityConflict(identity); err != nil {
+		return err
+	}
+	s.insertWalletIdentity(identity)
+
+	return nil
+}
+
+// CreateUserWithWalletIdentity creates a user and its first wallet link
+// under one lock hold: every check runs before either is stored.
+func (s *Store) CreateUserWithWalletIdentity(ctx context.Context, user *entity.User, identity *entity.WalletIdentity) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	// Same order as postgres: the link's owner first (checked before its
+	// transaction), then the user insert, then the link insert.
+	if identity.UserID != user.ID {
+		return fmt.Errorf("%w: %s", store.ErrUserNotFound, identity.UserID)
+	}
+	if err := s.userConflict(user); err != nil {
+		return err
+	}
+	if err := s.walletIdentityConflict(identity); err != nil {
+		return err
+	}
+	s.insertUser(user)
+	s.insertWalletIdentity(identity)
+	return nil
+}
+
+// walletIdentityConflict reports store.ErrWalletIdentityExists for a taken
+// (chain, address) pair. Callers hold the lock.
+func (s *Store) walletIdentityConflict(identity *entity.WalletIdentity) error {
+	if _, exists := s.walletIdentities[walletKey{identity.Chain, identity.Address}]; exists {
 		return fmt.Errorf("%w: %s/%s", store.ErrWalletIdentityExists, identity.Chain, identity.Address)
 	}
+	return nil
+}
+
+// insertWalletIdentity stores a copy of identity, defaulting CreatedAt.
+// Callers hold the lock and have checked for conflicts.
+func (s *Store) insertWalletIdentity(identity *entity.WalletIdentity) {
 	if identity.CreatedAt.IsZero() {
 		identity.CreatedAt = time.Now()
 	}
 	stored := *identity
-	s.walletIdentities[key] = &stored
-
-	return nil
+	s.walletIdentities[walletKey{identity.Chain, identity.Address}] = &stored
 }
 
 // GetWalletIdentity retrieves an identity by chain and normalized address.

@@ -129,7 +129,9 @@ type OAuthIdentityStore interface {
 	// identity link, atomically: on any error neither is stored. A user that
 	// exists without its link would hold the email with no way to sign in, and
 	// removing it afterwards would race links made to it meanwhile.
-	// Returns store.ErrUserExists or store.ErrOAuthIdentityExists on a conflict.
+	// identity.UserID must be user.ID (store.ErrUserNotFound otherwise, checked
+	// first). Returns store.ErrUserExists or store.ErrOAuthIdentityExists on a
+	// conflict.
 	CreateUserWithOAuthIdentity(ctx context.Context, user *entity.User, identity *entity.OAuthIdentity) error
 
 	// ClaimAccountWithOAuthIdentity links identity to the account found by its
@@ -152,6 +154,14 @@ type OAuthIdentityStore interface {
 type WalletIdentityStore interface {
 	// SaveWalletIdentity persists a new wallet identity.
 	SaveWalletIdentity(ctx context.Context, identity *entity.WalletIdentity) error
+
+	// CreateUserWithWalletIdentity creates a user together with its first
+	// wallet link, atomically: on any error neither is stored. A first
+	// sign-in that loses the race for its wallet then leaves no user behind.
+	// identity.UserID must be user.ID (store.ErrUserNotFound otherwise, checked
+	// first). Returns store.ErrUserExists or store.ErrWalletIdentityExists on a
+	// conflict.
+	CreateUserWithWalletIdentity(ctx context.Context, user *entity.User, identity *entity.WalletIdentity) error
 
 	// GetWalletIdentity retrieves an identity by chain and normalized address.
 	// Returns store.ErrWalletIdentityNotFound if none matches.

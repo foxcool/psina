@@ -22,7 +22,8 @@ type WalletStore interface {
 }
 
 // WalletIdentities checks the WalletIdentityStore rules: a (chain, address)
-// pair links to exactly one user, addresses match exactly (normalization is
+// pair links to exactly one user, creating a user with its first link is all
+// or nothing, addresses match exactly (normalization is
 // the wallet provider's job, not the store's), lists are per user and newest
 // first, and deleting a user drops its identities.
 func WalletIdentities(t *testing.T, newStore func(t *testing.T) WalletStore) {
@@ -83,6 +84,68 @@ func WalletIdentities(t *testing.T, newStore func(t *testing.T) WalletStore) {
 		got, err := s.GetWalletIdentity(ctx, "ethereum", ethAddress)
 		require.NoError(t, err)
 		assert.Equal(t, owner, got.UserID, "the original link survives")
+	})
+
+	t.Run("create with identity stores both", func(t *testing.T) {
+		s := newStore(t)
+		user := &entity.User{ID: uuid.New().String()}
+		require.NoError(t, s.CreateUserWithWalletIdentity(ctx, user, newIdentity(user.ID, "ethereum", ethAddress)))
+
+		_, err := s.GetByID(ctx, user.ID)
+		require.NoError(t, err)
+		got, err := s.GetWalletIdentity(ctx, "ethereum", ethAddress)
+		require.NoError(t, err)
+		assert.Equal(t, user.ID, got.UserID)
+		assert.False(t, got.CreatedAt.IsZero())
+	})
+
+	t.Run("create with taken wallet leaves no user", func(t *testing.T) {
+		s := newStore(t)
+		owner := newUser(t, s)
+		require.NoError(t, s.SaveWalletIdentity(ctx, newIdentity(owner, "ethereum", ethAddress)))
+
+		user := &entity.User{ID: uuid.New().String()}
+		err := s.CreateUserWithWalletIdentity(ctx, user, newIdentity(user.ID, "ethereum", ethAddress))
+		assert.True(t, errors.Is(err, store.ErrWalletIdentityExists), "got %v", err)
+
+		_, err = s.GetByID(ctx, user.ID)
+		assert.True(t, errors.Is(err, store.ErrUserNotFound), "no user row without its link, got %v", err)
+		got, err := s.GetWalletIdentity(ctx, "ethereum", ethAddress)
+		require.NoError(t, err)
+		assert.Equal(t, owner, got.UserID, "the original link survives")
+	})
+
+	t.Run("create with duplicate user id leaves no identity", func(t *testing.T) {
+		s := newStore(t)
+		existing := newUser(t, s)
+
+		err := s.CreateUserWithWalletIdentity(ctx, &entity.User{ID: existing}, newIdentity(existing, "ethereum", ethAddress))
+		assert.True(t, errors.Is(err, store.ErrUserExists), "got %v", err)
+
+		_, err = s.GetWalletIdentity(ctx, "ethereum", ethAddress)
+		assert.True(t, errors.Is(err, store.ErrWalletIdentityNotFound), "no link to the existing user, got %v", err)
+	})
+
+	t.Run("create with identity of another user is refused", func(t *testing.T) {
+		s := newStore(t)
+		other := newUser(t, s)
+
+		user := &entity.User{ID: uuid.New().String()}
+		err := s.CreateUserWithWalletIdentity(ctx, user, newIdentity(other, "ethereum", ethAddress))
+		assert.True(t, errors.Is(err, store.ErrUserNotFound), "got %v", err)
+
+		_, err = s.GetByID(ctx, user.ID)
+		assert.True(t, errors.Is(err, store.ErrUserNotFound), "no user row without its link, got %v", err)
+		_, err = s.GetWalletIdentity(ctx, "ethereum", ethAddress)
+		assert.True(t, errors.Is(err, store.ErrWalletIdentityNotFound), "no link to another user, got %v", err)
+	})
+
+	t.Run("identity of another user is checked before the user id", func(t *testing.T) {
+		s := newStore(t)
+		taken, other := newUser(t, s), newUser(t, s)
+
+		err := s.CreateUserWithWalletIdentity(ctx, &entity.User{ID: taken}, newIdentity(other, "ethereum", ethAddress))
+		assert.True(t, errors.Is(err, store.ErrUserNotFound), "got %v", err)
 	})
 
 	t.Run("lookup is exact", func(t *testing.T) {

@@ -831,6 +831,27 @@ func (s *Store) ListOAuthIdentities(ctx context.Context, userID string) ([]*enti
 
 // SaveWalletIdentity persists a new wallet identity.
 func (s *Store) SaveWalletIdentity(ctx context.Context, identity *entity.WalletIdentity) error {
+	return s.insertWalletIdentity(ctx, s.pool, identity)
+}
+
+// CreateUserWithWalletIdentity creates a user and its first wallet link in
+// one transaction: a conflict on either insert rolls back both.
+func (s *Store) CreateUserWithWalletIdentity(ctx context.Context, user *entity.User, identity *entity.WalletIdentity) error {
+	// The foreign key alone would accept a link to some other existing user,
+	// leaving the new one without its link.
+	if identity.UserID != user.ID {
+		return fmt.Errorf("%w: %s", store.ErrUserNotFound, identity.UserID)
+	}
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := s.insertUser(ctx, tx, user); err != nil {
+			return err
+		}
+		return s.insertWalletIdentity(ctx, tx, identity)
+	})
+}
+
+// insertWalletIdentity inserts a wallet identity row through db.
+func (s *Store) insertWalletIdentity(ctx context.Context, db execer, identity *entity.WalletIdentity) error {
 	if identity.CreatedAt.IsZero() {
 		identity.CreatedAt = time.Now()
 	}
@@ -840,7 +861,7 @@ func (s *Store) SaveWalletIdentity(ctx context.Context, identity *entity.WalletI
 		VALUES ($1, $2, $3, $4, $5)
 	`, s.tableWalletIdentities)
 
-	_, err := s.pool.Exec(ctx, query,
+	_, err := db.Exec(ctx, query,
 		identity.ID, identity.UserID, identity.Chain, identity.Address, identity.CreatedAt)
 	if err != nil {
 		if isDuplicateKeyError(err) {

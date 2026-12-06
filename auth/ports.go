@@ -178,8 +178,10 @@ type ChallengeStore interface {
 	DeleteChallenge(ctx context.Context, nonce string) error
 }
 
-// CredentialStore handles password hash persistence for local auth.
-// This is separated from UserStore to maintain clean architecture.
+// CredentialStore handles password hash persistence for local auth. It is a
+// separate port so a deployment without local auth need not implement it,
+// not a separate backend: it shares its database with UserStore, since
+// CreateUserWithPassword creates the user and every hash belongs to one.
 type CredentialStore interface {
 	// CreateUserWithPassword creates a user together with its password hash,
 	// atomically: on any error neither is stored. A user stored before its

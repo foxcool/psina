@@ -35,7 +35,9 @@ type Provider struct {
 	credentialStore auth.CredentialStore
 }
 
-// New creates a new local authentication provider.
+// New creates a new local authentication provider. Both ports must be views of
+// one backend (usually the same value): Register creates the user through
+// credentialStore, and lookups read it back through userStore.
 func New(userStore auth.UserStore, credentialStore auth.CredentialStore) *Provider {
 	return &Provider{
 		userStore:       userStore,

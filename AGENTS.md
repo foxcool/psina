@@ -11,7 +11,7 @@ Name origin: "psina" (рус. "псина") = "doggy" — a guard dog that knows
 
 ## Current Status
 
-**v0.7 next** — released: v0.2 local auth, personal access tokens, standalone deploy (cookies, ES256, health probes, table prefix), gateway e2e tests, security CI, user roles; v0.3 packages moved to the module root; v0.4 atomic refresh rotation with reuse leeway; v0.5 OAuth sign-in (Google OIDC and GitHub, PKCE S256, browser-bound state); v0.6 wallet sign-in (SIWE / EIP-4361 for EVM chains, email-less users). Audit logging (sign-in, session and PAT events, see `docs/audit.md`) is on main. Next: rate limiting, metrics.
+**v0.9 next** — released: v0.2 local auth, personal access tokens, standalone deploy (cookies, ES256, health probes, table prefix), gateway e2e tests, security CI, user roles; v0.3 packages moved to the module root; v0.4 atomic refresh rotation with reuse leeway; v0.5 OAuth sign-in (Google OIDC and GitHub, PKCE S256, browser-bound state); v0.6 wallet sign-in (SIWE / EIP-4361 for EVM chains, email-less users); v0.7 audit logging (sign-in, session and PAT events, see `docs/audit.md`), versioned migrations, trusted proxies; v0.8 a provider-verified email takes over an unclaimed password account (credential epoch). Next: rate limiting, metrics.
 
 ## Directory Map
 

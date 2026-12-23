@@ -26,6 +26,9 @@ psina_dev: false
 psina_jwt_algorithm: "RS256"
 psina_jwt_private_key: ""  # PEM content; required unless psina_dev (preflight fails the run when empty)
 
+# Registration: "closed" = no new users; add them with `psina user create` (see README)
+psina_registration_mode: "open"
+
 # Cookie
 psina_cookie_enabled: true
 psina_cookie_domain: ""       # empty = exact domain (no subdomains)

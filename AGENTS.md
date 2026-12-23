@@ -131,7 +131,7 @@ PSINA_DEV=true go run ./cmd/psina/...   # run dev server (in-memory store, ephem
 
 Priority: defaults → config file (`-c config.yaml`) → environment variables (`PSINA_` prefix).
 File keys are case-insensitive; two spellings of one key are a load error. An empty value (`""`) for a boolean, from env or YAML, is a load error too, never `false`. A
-key with no value (YAML null) or an empty section keeps its defaults; `""` does not. Unknown
+key with no value (YAML null) or an empty section keeps its defaults; `""` does not, and for `registration` each of these is a load error, as is any other key that starts with `registration`. Unknown
 `logger.level`/`logger.format` values are a startup error.
 
 ```yaml
@@ -148,6 +148,8 @@ db:
 jwt:
   privateKeyPath: "" # empty (and no privateKey) = ephemeral key (dev: true only)
   algorithm: RS256   # RS256 or ES256
+registration:
+  mode: open         # closed = no path creates a user (auth.WithClosedRegistration); empty or unknown = startup error
 token:
   refreshReuseLeeway: 10s # duplicate-refresh grace; 0s = strict reuse detection
 pat:
@@ -231,6 +233,9 @@ DefaultQueryTimeout = 5000  // milliseconds
 - **A user created with something it owns** (password, OAuth or wallet link) → one compound store method
   (`CreateUserWithPassword`, `CreateUserWithOAuthIdentity`, `CreateUserWithWalletIdentity`), atomic in
   every backend, with storetest cases; never `Create` followed by a second write and a compensating `Delete`
+- **A new path that creates a user** → refuse with `ErrRegistrationClosed` when `registrationClosed` is
+  set, with a case in `TestIntegration_ClosedRegistration`; the client's answer must not tell whether the
+  account exists. The operator's way in is `psina user create` (`cmd/psina/user.go`)
 - **Schema changes** → edit `schema.hcl`, then `make migrate-diff name=<what_changed>` and commit both — see Database
 - **Proto changes** → edit `api/auth/v1/auth.proto`, then `make gen` — never edit the generated files in `api/auth/v1/` directly
 - **Audit events** → emitted by `Handler` (it has the client IP), one slog record each with
@@ -274,7 +279,7 @@ Store errors: `ErrUserNotFound`, `ErrUserExists`, `ErrTokenNotFound`, `ErrTokenR
 `ErrTokenExpired`, `ErrPATExists`, `ErrPATLimitReached`, `ErrCredentialNotFound`.
 (`ErrTokenNotFound` covers refresh tokens and PATs alike.)
 Service errors: `ErrInvalidCredentials`, `ErrTokenExpired`, `ErrPATDisabled`, `ErrWalletChallengeInvalid`,
-`ErrPATLimitReached`, `ErrPATNotFound`, `ErrPATNameRequired`, `ErrPATNameTooLong`, `ErrPATExpiryInvalid`, etc.
+`ErrRegistrationClosed`, `ErrPATLimitReached`, `ErrPATNotFound`, `ErrPATNameRequired`, `ErrPATNameTooLong`, `ErrPATExpiryInvalid`, etc.
 
 ## Code Style
 

@@ -43,6 +43,9 @@ type Config struct {
 		PrivateKey     string `koanf:"privatekey"` // PEM-encoded key (alternative to path)
 		Algorithm      string `koanf:"algorithm"`  // "RS256" or "ES256" (default: RS256)
 	} `koanf:"jwt"`
+	Registration struct {
+		Mode string `koanf:"mode"` // "open" or "closed": whether sign-ups create accounts (default: open)
+	} `koanf:"registration"`
 	Token struct {
 		RefreshReuseLeeway time.Duration `koanf:"refreshreuseleeway"` // Grace for duplicate refreshes; 0 = strict (default: 10s)
 	} `koanf:"token"`
@@ -73,6 +76,12 @@ type Config struct {
 	} `koanf:"wallet"`
 }
 
+// registration.mode values.
+const (
+	registrationOpen   = "open"
+	registrationClosed = "closed"
+)
+
 // evmChain is one parsed wallet.evmchains entry.
 type evmChain struct {
 	Name string
@@ -97,6 +106,7 @@ func loadConfig(args []string) (*Config, error) {
 		"server.port":              8080,
 		"db.tableprefix":           "",
 		"jwt.algorithm":            "RS256",
+		"registration.mode":        registrationOpen,
 		"token.refreshreuseleeway": auth.DefaultRefreshReuseLeeway.String(),
 		"cookie.enabled":           false,
 		"cookie.secure":            true,
@@ -150,6 +160,10 @@ func loadConfig(args []string) (*Config, error) {
 		return nil, fmt.Errorf("load env: %w", err)
 	}
 
+	if err := rejectMisspeltRegistration(k.Keys()); err != nil {
+		return nil, err
+	}
+
 	// Unmarshal
 	var config Config
 	if err := k.UnmarshalWithConf("", &config, koanf.UnmarshalConf{
@@ -181,6 +195,40 @@ func loadConfig(args []string) (*Config, error) {
 	return &config, nil
 }
 
+// registrationKey is the one setting whose loss is a startup error: the
+// default, open, would let anyone create an account.
+const registrationKey = "registration.mode"
+
+// rejectMisspeltRegistration refuses a setting that starts like
+// registration.mode but is not it (PSINA_REGISTRATIONMODE, registration.mod):
+// unknown settings are otherwise ignored, which here would leave sign-up open.
+// Not every unknown name is refused, since the environment may hold PSINA_*
+// variables that are not ours (Kubernetes service links, compose variables).
+func rejectMisspeltRegistration(keys []string) error {
+	for _, key := range keys {
+		if strings.HasPrefix(key, "registration") && key != registrationKey {
+			return fmt.Errorf("unknown setting %q: use registration.mode (PSINA_REGISTRATION_MODE)", key)
+		}
+	}
+	return nil
+}
+
+// requireRegistrationMode refuses a config file that names registration but
+// sets no mode: a null, an empty section or a misspelt key. Such keys
+// otherwise keep their default.
+func requireRegistrationMode(raw, flat map[string]any) error {
+	if _, ok := flat[registrationKey]; ok {
+		return nil
+	}
+	for key := range raw {
+		lower := strings.ToLower(key)
+		if lower == "registration" || strings.HasPrefix(lower, "registration.") {
+			return errors.New("load config file: registration is there but registration.mode has no value: set open or closed, or remove it")
+		}
+	}
+	return nil
+}
+
 // rejectEmptyBool makes an empty string for a boolean a load error. Weak typing
 // would read it as false, so a template that renders an empty value would
 // silently turn off cookie.secure or pat.enabled; failing loudly beats guessing
@@ -200,7 +248,8 @@ func rejectEmptyBool(from, to reflect.Type, data any) (any, error) {
 // "tableprefix", or "cookie.secure" written flat beside a cookie section) are
 // an error, and so is a key that is also a section ("PAT: x" beside
 // "pat.enabled"). A null or an empty section is dropped: merged as is, it
-// would replace the whole default subtree beneath it.
+// would replace the whole default subtree beneath it. The exception is
+// registration, where it is an error (requireRegistrationMode).
 func loadConfigFile(path string) (map[string]any, error) {
 	data, err := file.Provider(path).ReadBytes()
 	if err != nil {
@@ -213,6 +262,9 @@ func loadConfigFile(path string) (map[string]any, error) {
 	flat := make(map[string]any)
 	spelling := make(map[string]string)
 	if err := flattenConfig(raw, "", flat, spelling); err != nil {
+		return nil, err
+	}
+	if err := requireRegistrationMode(raw, flat); err != nil {
 		return nil, err
 	}
 	for key := range flat {
@@ -287,6 +339,14 @@ func validateConfig(c *Config) error {
 		// OK
 	default:
 		return fmt.Errorf("unsupported JWT algorithm: %s (supported: RS256, ES256)", c.JWT.Algorithm)
+	}
+
+	// Empty is an error too: a template that lost the value must not open sign-up.
+	switch c.Registration.Mode {
+	case registrationOpen, registrationClosed:
+		// OK
+	default:
+		return fmt.Errorf("invalid registration.mode: %q (supported: open, closed)", c.Registration.Mode)
 	}
 
 	if _, err := parseTrustedProxies(c.Server.TrustedProxies); err != nil {

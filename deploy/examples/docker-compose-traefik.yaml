@@ -62,6 +62,12 @@ services:
       # Required: without a key psina refuses to start (dev: true allows an
       # ephemeral one). openssl genrsa -out jwt.pem 2048
       PSINA_JWT_PRIVATEKEYPATH: "/keys/jwt.pem"
+      # open: anyone who reaches this host can create an account (the test above
+      # does). closed: no new users on any path; add one with
+      #   docker compose -f docker-compose-traefik.yaml exec -T psina \
+      #     /psina user create --password-stdin friend@example.com < password.txt
+      # psina v0.8 and older ignores this setting and stays open.
+      PSINA_REGISTRATION_MODE: "open"
       # The edge subnet, not default's: any container on default could write
       # X-Forwarded-For itself.
       PSINA_SERVER_TRUSTEDPROXIES: "172.30.250.0/29"

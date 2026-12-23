@@ -19,6 +19,7 @@ services:
       PSINA_DEV: "true"
 {% endif %}
       PSINA_LOGGER_LEVEL: "{{ psina_log_level | lower }}"
+      PSINA_REGISTRATION_MODE: "{{ psina_registration_mode }}"
       PSINA_COOKIE_ENABLED: "{{ psina_cookie_enabled | lower }}"
       PSINA_COOKIE_DOMAIN: "{{ psina_cookie_domain }}"
       PSINA_COOKIE_SECURE: "{{ psina_cookie_secure | lower }}"

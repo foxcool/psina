@@ -461,8 +461,8 @@ func (s *Store) CreateUserWithOAuthIdentity(ctx context.Context, user *entity.Us
 	return nil
 }
 
-// ClaimAccountWithOAuthIdentity links identity to its user, taking over a
-// password account that has no identity yet. Every check runs under one lock
+// ClaimAccountWithOAuthIdentity links identity to its user if the user has no
+// identity yet, dropping a password the account holds. Every check runs under one lock
 // hold before anything changes.
 func (s *Store) ClaimAccountWithOAuthIdentity(ctx context.Context, identity *entity.OAuthIdentity) (*time.Time, error) {
 	s.mu.Lock()
@@ -475,12 +475,11 @@ func (s *Store) ClaimAccountWithOAuthIdentity(ctx context.Context, identity *ent
 	if err := s.oauthIdentityConflict(identity); err != nil {
 		return nil, err
 	}
-	_, hasPassword := s.passwordHashes[userID]
-	if hasPassword && s.hasIdentity(userID) {
+	if s.hasIdentity(userID) {
 		return nil, fmt.Errorf("%w: %s", store.ErrUserHasIdentity, userID)
 	}
 
-	if !hasPassword {
+	if _, hasPassword := s.passwordHashes[userID]; !hasPassword {
 		s.insertOAuthIdentity(identity)
 		return nil, nil
 	}

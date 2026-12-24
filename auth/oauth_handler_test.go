@@ -163,7 +163,7 @@ func TestOAuthErrorToConnect(t *testing.T) {
 		{ErrOAuthEmailRequired, connect.CodeFailedPrecondition},
 		{ErrOAuthEmailUnverified, connect.CodeFailedPrecondition},
 		{ErrOAuthLinkDisabled, connect.CodeFailedPrecondition},
-		{ErrOAuthAccountHasPassword, connect.CodeFailedPrecondition},
+		{ErrOAuthAccountHasIdentity, connect.CodeFailedPrecondition},
 		{errors.New("save oauth state: dial tcp 10.0.0.5:5432: connection refused"), connect.CodeInternal},
 	}
 	for _, tt := range tests {

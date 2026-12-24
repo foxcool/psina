@@ -36,6 +36,9 @@ Implemented:
   dropped and its sessions and PATs ended in one store transaction, and a
   credential epoch refuses tokens issued before it
   ([audit.md, `password.dropped`](audit.md#passworddropped))
+- A provider account is linked by email only to an account that has no linked
+  identity yet; a second provider cannot be added
+  ([audit.md, `oauth.link`](audit.md#oauthlink))
 - Versioned schema migrations (Atlas): `schema.hcl` is authored, `migrations/`
   is what instances run
 - JWKS endpoint for gateway validation

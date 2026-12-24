@@ -135,8 +135,9 @@ type OAuthIdentityStore interface {
 	CreateUserWithOAuthIdentity(ctx context.Context, user *entity.User, identity *entity.OAuthIdentity) error
 
 	// ClaimAccountWithOAuthIdentity links identity to the account found by its
-	// provider-verified email. An account with a password and no OAuth or
-	// wallet identity is taken over in the same transaction: password deleted,
+	// provider-verified email. Only an account without any OAuth or wallet
+	// identity is linked: of concurrent claims of one account a single one
+	// succeeds. A password it holds is dropped in the same transaction: deleted,
 	// sessions ended, PATs deleted, CredentialsChangedAt set from the store's
 	// clock after its locks and returned (nil: nothing was dropped). The rule
 	// lives in the store because the check and the writes must be atomic.

@@ -298,7 +298,7 @@ func TestAudit_OAuth(t *testing.T) {
 		recs := sink.records(t)
 		require.Len(t, recs, 1)
 		rec := requireAuditEvent(t, recs[0], auditEventOAuthSignIn, auditResultFailure)
-		assert.Equal(t, "account_has_password", rec["reason"])
+		assert.Equal(t, "account_has_identity", rec["reason"])
 		assert.Equal(t, entity.ProviderTypeGoogle, rec["provider"])
 		assert.Equal(t, "user-pw", rec["user_id"], "the account the link targeted")
 		assertNoSecrets(t, out, append(secrets, "argon2-hash-secret")...)

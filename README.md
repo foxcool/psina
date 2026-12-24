@@ -174,7 +174,7 @@ Environment variables (prefix `PSINA_`). An empty value for a boolean (`PSINA_CO
 | `PSINA_OAUTH_GITHUB_CLIENTID` | _(empty)_ | GitHub OAuth app client id; set to enable GitHub sign-in |
 | `PSINA_OAUTH_GITHUB_CLIENTSECRET` | _(empty)_ | GitHub OAuth app client secret |
 | `PSINA_OAUTH_GITHUB_REDIRECTURIS` | _(empty)_ | Allowed redirect URIs, comma-separated (exact match) |
-| `PSINA_OAUTH_AUTOLINKEMAIL` | `true` | Link a first OAuth sign-in to an existing account with the same verified email; takeover rules in [docs/audit.md](docs/audit.md#passworddropped) |
+| `PSINA_OAUTH_AUTOLINKEMAIL` | `true` | Link a first OAuth sign-in to an existing account with the same verified email, if it has no OAuth or wallet link yet; takeover rules in [docs/audit.md](docs/audit.md#passworddropped) |
 | `PSINA_WALLET_DOMAIN` | _(empty)_ | SIWE domain (e.g. `app.example.com`); set to enable wallet sign-in |
 | `PSINA_WALLET_URI` | _(empty)_ | SIWE URI (e.g. `https://app.example.com`); required with the domain |
 | `PSINA_WALLET_STATEMENT` | _(empty)_ | Text shown to the signer; optional, single line |
@@ -292,6 +292,8 @@ echo "$PASSWORD"
 
 - The first form needs an OAuth provider and `oauth.autoLinkEmail` on;
   otherwise the command refuses, since nobody could sign in to that account.
+- The first provider account to sign in is the one linked. Another provider with
+  the same email is refused afterwards, so tell the person which one to use.
 - If the email is already taken, the command says so and changes nothing. That
   account may not be the person's: anyone could register the email while
   registration was open. Check when it was created before relying on it.

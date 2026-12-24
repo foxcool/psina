@@ -269,7 +269,7 @@ func TestOAuth_PasswordAccountTakeover(t *testing.T) {
 					ID: "gh", UserID: "local-user", Provider: entity.ProviderTypeGitHub, ExternalID: "42",
 				}))
 			},
-			wantErr: ErrOAuthAccountHasPassword,
+			wantErr: ErrOAuthAccountHasIdentity,
 		},
 		{
 			name: "account with a wallet identity",
@@ -279,7 +279,7 @@ func TestOAuth_PasswordAccountTakeover(t *testing.T) {
 					ID: "w", UserID: "local-user", Chain: "ethereum", Address: "0x0000000000000000000000000000000000000001",
 				}))
 			},
-			wantErr: ErrOAuthAccountHasPassword,
+			wantErr: ErrOAuthAccountHasIdentity,
 		},
 		{
 			name:    "provider reports the email unverified",
@@ -627,7 +627,7 @@ func TestOAuth_AutoLinkFails(t *testing.T) {
 
 	_, err := svc.OAuthCallback(ctx, startFlow(t, svc))
 	require.Error(t, err)
-	assert.NotErrorIs(t, err, ErrOAuthAccountHasPassword)
+	assert.NotErrorIs(t, err, ErrOAuthAccountHasIdentity)
 
 	_, err = memStore.GetOAuthIdentity(ctx, entity.ProviderTypeGoogle, "sub-1")
 	assert.ErrorIs(t, err, store.ErrOAuthIdentityNotFound, "a failed claim does not link")

@@ -280,8 +280,8 @@ func oauthFailureReason(err error) string {
 		return "email_unverified"
 	case errors.Is(err, ErrOAuthLinkDisabled):
 		return "link_disabled"
-	case errors.Is(err, ErrOAuthAccountHasPassword):
-		return "account_has_password"
+	case errors.Is(err, ErrOAuthAccountHasIdentity):
+		return "account_has_identity"
 	// After the link refusals it may wrap: the log keeps the precise cause.
 	case errors.Is(err, ErrRegistrationClosed):
 		return reasonRegistrationClosed

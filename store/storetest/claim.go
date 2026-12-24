@@ -2,6 +2,8 @@ package storetest
 
 import (
 	"context"
+	"fmt"
+	"sync"
 	"testing"
 	"time"
 
@@ -15,8 +17,8 @@ import (
 // AccountClaims checks OAuthIdentityStore.ClaimAccountWithOAuthIdentity: a
 // password account with no identity is handed to the provider account in one
 // step (password, sessions and PATs gone, credential epoch set, link saved),
-// and an account that already has an identity, or a claim that cannot link,
-// changes nothing.
+// one without a password is linked only, and an account that already has an
+// identity, or a claim that cannot link, changes nothing.
 func AccountClaims(t *testing.T, newStore NewBackend) {
 	ctx := context.Background()
 	now := time.Now().UTC().Truncate(time.Second)
@@ -126,11 +128,6 @@ func AccountClaims(t *testing.T, newStore NewBackend) {
 		require.NoError(t, s.SavePAT(ctx, &entity.PersonalAccessToken{
 			ID: uuid.New().String(), Hash: "pat-" + userID, UserID: userID, Name: "ci",
 		}))
-		// An existing identity does not matter without a password.
-		require.NoError(t, s.SaveOAuthIdentity(ctx, &entity.OAuthIdentity{
-			ID: uuid.New().String(), UserID: userID, Provider: entity.ProviderTypeGitHub, ExternalID: "42",
-		}))
-
 		epoch, err := s.ClaimAccountWithOAuthIdentity(ctx, newIdentity(userID, "sub-1"))
 		require.NoError(t, err)
 		assert.Nil(t, epoch, "no password dropped")
@@ -216,6 +213,58 @@ func AccountClaims(t *testing.T, newStore NewBackend) {
 			} else {
 				assert.ErrorIs(t, err, store.ErrOAuthIdentityNotFound)
 			}
+		})
+	}
+
+	for _, kind := range []string{"oauth", "wallet"} {
+		t.Run("account without password with an "+kind+" identity is not linked", func(t *testing.T) {
+			s := newStore(t)
+			userID := createUser(t, s)
+			if kind == "oauth" {
+				require.NoError(t, s.SaveOAuthIdentity(ctx, newIdentity(userID, "sub-0")))
+			} else {
+				require.NoError(t, s.SaveWalletIdentity(ctx, &entity.WalletIdentity{
+					ID: uuid.New().String(), UserID: userID, Chain: "ethereum", Address: "addr-" + userID,
+				}))
+			}
+
+			_, err := s.ClaimAccountWithOAuthIdentity(ctx, newIdentity(userID, "sub-1"))
+			require.ErrorIs(t, err, store.ErrUserHasIdentity)
+			_, err = s.GetOAuthIdentity(ctx, entity.ProviderTypeGoogle, "sub-1")
+			assert.ErrorIs(t, err, store.ErrOAuthIdentityNotFound)
+		})
+	}
+
+	for _, withPassword := range []bool{false, true} {
+		t.Run(fmt.Sprintf("concurrent claims link one identity, password %t", withPassword), func(t *testing.T) {
+			s := newStore(t)
+			userID := createUser(t, s)
+			if withPassword {
+				seed(t, s, userID)
+			}
+
+			const n = 8
+			errs := make([]error, n)
+			var wg sync.WaitGroup
+			for i := range n {
+				wg.Go(func() {
+					_, errs[i] = s.ClaimAccountWithOAuthIdentity(ctx, newIdentity(userID, fmt.Sprintf("sub-%d", i)))
+				})
+			}
+			wg.Wait()
+
+			linked := 0
+			for _, err := range errs {
+				if err == nil {
+					linked++
+					continue
+				}
+				assert.ErrorIs(t, err, store.ErrUserHasIdentity)
+			}
+			assert.Equal(t, 1, linked)
+			identities, err := s.ListOAuthIdentities(ctx, userID)
+			require.NoError(t, err)
+			assert.Len(t, identities, 1)
 		})
 	}
 

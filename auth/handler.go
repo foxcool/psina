@@ -419,8 +419,8 @@ func oauthErrorToConnect(ctx context.Context, err error) *connect.Error {
 		return connect.NewError(connect.CodeFailedPrecondition, ErrOAuthEmailUnverified)
 	case errors.Is(err, ErrOAuthLinkDisabled):
 		return connect.NewError(connect.CodeFailedPrecondition, ErrOAuthLinkDisabled)
-	case errors.Is(err, ErrOAuthAccountHasPassword):
-		return connect.NewError(connect.CodeFailedPrecondition, ErrOAuthAccountHasPassword)
+	case errors.Is(err, ErrOAuthAccountHasIdentity):
+		return connect.NewError(connect.CodeFailedPrecondition, ErrOAuthAccountHasIdentity)
 	default:
 		return internalError(ctx, "oauth sign-in failed", err)
 	}

@@ -98,8 +98,8 @@ OAuth sign-in completion (`OAuthCallback` RPC). `GetOAuthURL` writes nothing.
 | ----- | ------ |
 | `provider` | Provider name as the client sent it (`google`, `github`; cut to 256 bytes) |
 | `new_user` | Success only: `true` if this sign-in created the account |
-| `user_id` | On success; on `link_disabled` and `account_has_password` (the account the link targeted); on `internal_error` once the account was found |
-| `reason` | `invalid_request` (provider or redirect URI missing), `oauth_disabled`, `unknown_provider`, `redirect_uri_not_allowed`, `invalid_state` (unknown, expired, replayed or foreign state or browser binding), `exchange_failed` (provider refused the code, or provider outage), `email_missing`, `email_unverified`, `link_disabled` (an account with the email exists, `oauth.autoLinkEmail` is off), `account_has_password` (an account with the email holds a password and already has an OAuth or wallet link, so it is not auto-linked; see `password.dropped` for one without), `registration_closed` (no account with this email, and `registration.mode` is `closed`; the client gets this same answer for `link_disabled` and `account_has_password` in that mode), `internal_error` |
+| `user_id` | On success; on `link_disabled` and `account_has_identity` (the account the link targeted); on `internal_error` once the account was found |
+| `reason` | `invalid_request` (provider or redirect URI missing), `oauth_disabled`, `unknown_provider`, `redirect_uri_not_allowed`, `invalid_state` (unknown, expired, replayed or foreign state or browser binding), `exchange_failed` (provider refused the code, or provider outage), `email_missing`, `email_unverified`, `link_disabled` (an account with the email exists, `oauth.autoLinkEmail` is off), `account_has_identity` (an account with the email already has an OAuth or wallet link, so no other is added automatically; see `oauth.link`), `registration_closed` (no account with this email, and `registration.mode` is `closed`; the client gets this same answer for `link_disabled` and `account_has_identity` in that mode), `internal_error` |
 
 ### `oauth.link`
 
@@ -107,8 +107,14 @@ A first OAuth sign-in attached the provider account to an existing account with
 the same verified email (`oauth.autoLinkEmail`). Written before the
 `oauth.sign_in` record of the same request, also when that sign-in then fails
 (`internal_error`): the link stands. Success only: a refused link is an
-`oauth.sign_in` failure (`link_disabled`, `account_has_password`). A link that
+`oauth.sign_in` failure (`link_disabled`, `account_has_identity`). A link that
 took over a password account follows a `password.dropped` record.
+
+Only an account without any OAuth or wallet link is linked automatically, so an
+account gets at most one `oauth.link`. Later sign-ins use the linked provider
+account; another one with the same email is refused (`account_has_identity`).
+psina has no way to add a second provider to an account. Accounts that already
+have several links keep them, and each still signs in.
 
 | Field | Values |
 | ----- | ------ |
@@ -153,7 +159,8 @@ The epoch is the database clock at the takeover; access token and session
 times come from the psina host. The time comparisons above assume the two
 clocks agree to well under a second (NTP).
 
-The provider-verified email is trusted as proof of ownership. GitHub marks an
+The provider-verified email is trusted as proof of ownership for an account that
+has no link yet. GitHub marks an
 address verified once and never rechecks it, so a former owner of the mailbox
 can take over a password account that has no linked identity.
 

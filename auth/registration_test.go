@@ -72,7 +72,7 @@ func TestClosedRegistration_OAuth(t *testing.T) {
 					ID: "gh", UserID: "u", Provider: entity.ProviderTypeGitHub, ExternalID: "42",
 				}))
 			},
-			wantReason: "account_has_password", wantUser: true,
+			wantReason: "account_has_identity", wantUser: true,
 		},
 		{
 			name: "account created by the operator is linked",

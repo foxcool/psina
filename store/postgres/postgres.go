@@ -664,8 +664,8 @@ func (s *Store) CreateUserWithOAuthIdentity(ctx context.Context, user *entity.Us
 	})
 }
 
-// ClaimAccountWithOAuthIdentity links identity to its user, taking over a
-// password account that has no identity yet, in one transaction.
+// ClaimAccountWithOAuthIdentity links identity to its user if the user has no
+// identity yet, dropping a password the account holds, in one transaction.
 //
 // Locks: the user's refresh family roots first, then the user row FOR UPDATE.
 // Roots come first because a refresh holds its root FOR SHARE while its
@@ -673,6 +673,7 @@ func (s *Store) CreateUserWithOAuthIdentity(ctx context.Context, user *entity.Us
 // deadlock. FOR UPDATE blocks those foreign-key checks, so a session, PAT or
 // identity saved for the user meanwhile commits only after the claim, and its
 // writer then sees the claim (Login and PAT creation re-check after saving).
+// A concurrent claim waits for it too, and then finds the identity.
 func (s *Store) ClaimAccountWithOAuthIdentity(ctx context.Context, identity *entity.OAuthIdentity) (*time.Time, error) {
 	var epoch *time.Time
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
@@ -718,7 +719,7 @@ func (s *Store) checkClaim(ctx context.Context, tx pgx.Tx, identity *entity.OAut
 		return false, fmt.Errorf("query claim state: %w", err)
 	case taken:
 		return false, fmt.Errorf("%w: %s/%s", store.ErrOAuthIdentityExists, identity.Provider, identity.ExternalID)
-	case hasPassword && hasIdentity:
+	case hasIdentity:
 		return false, fmt.Errorf("%w: %s", store.ErrUserHasIdentity, identity.UserID)
 	}
 	return hasPassword, nil

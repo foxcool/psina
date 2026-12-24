@@ -36,10 +36,10 @@ var (
 	// ErrOAuthLinkDisabled means an account with the provider's email exists
 	// and automatic linking is turned off.
 	ErrOAuthLinkDisabled = errors.New("account exists and automatic oauth linking is disabled")
-	// ErrOAuthAccountHasPassword means an account with the provider's email
-	// holds a password and an OAuth or wallet identity, so it is not linked
+	// ErrOAuthAccountHasIdentity means an account with the provider's email
+	// already has an OAuth or wallet identity, so no other is linked to it
 	// automatically; no explicit link flow exists yet.
-	ErrOAuthAccountHasPassword = errors.New("an account with this email has a password and is not linked automatically")
+	ErrOAuthAccountHasIdentity = errors.New("an account with this email already has a linked sign-in method: sign in with it")
 )
 
 // DefaultOAuthStateTTL bounds how long a user may spend at the provider.
@@ -52,8 +52,8 @@ const oauthSecretBytes = 32
 type OAuthConfig struct {
 	// DisableAutoLinkEmail stops a first OAuth sign-in from attaching to an
 	// existing account with the same (provider-verified) email. Inverted so the
-	// zero value keeps the default: linking enabled. Accounts holding a
-	// password are never auto-linked either way.
+	// zero value keeps the default: linking enabled. An account that already
+	// has an OAuth or wallet identity is never auto-linked either way.
 	DisableAutoLinkEmail bool
 	// StateTTL is the lifetime of a flow's state. 0 = DefaultOAuthStateTTL.
 	StateTTL time.Duration
@@ -376,9 +376,10 @@ func (s *Service) createOAuthUser(ctx context.Context, provider, externalID, ema
 }
 
 // linkOAuthUser attaches a provider account to an existing user found by
-// email (auto-link). The store decides, atomically with the link, whether the
-// account holds a password to drop or is refused (ClaimAccountWithOAuthIdentity),
-// so a password saved concurrently is not missed. Register stores the user
+// email (auto-link). Only an account without any identity is linked. The store
+// decides, atomically with the link, whether the account is refused or holds a
+// password to drop (ClaimAccountWithOAuthIdentity), so of two concurrent first
+// sign-ins one is linked, and a password saved concurrently is not missed. Register stores the user
 // and its password in one write (CreateUserWithPassword), so no sign-in can
 // link an account between the two and leave the password beside the link.
 func (s *Service) linkOAuthUser(ctx context.Context, user *entity.User, provider, externalID, email string) (*entity.User, oauthUserOrigin, error) {
@@ -401,7 +402,7 @@ func (s *Service) linkOAuthUser(ctx context.Context, user *entity.User, provider
 	case err == nil:
 		return user, oauthUserLinked, nil
 	case errors.Is(err, store.ErrUserHasIdentity):
-		return nil, oauthUserExisting, s.linkRefused(user.ID, ErrOAuthAccountHasPassword)
+		return nil, oauthUserExisting, s.linkRefused(user.ID, ErrOAuthAccountHasIdentity)
 	case errors.Is(err, store.ErrOAuthIdentityExists):
 		// A concurrent callback for the same provider account linked it first.
 		winner, err := s.oauthIdentityUser(ctx, provider, externalID)

@@ -47,6 +47,14 @@ func main() {
 		os.Exit(0)
 	}
 
+	if len(os.Args) > 1 && os.Args[1] == "user" {
+		if err := runUser(context.Background(), os.Args[2:], os.Stdin, os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "psina user:", err)
+			os.Exit(1)
+		}
+		return
+	}
+
 	if err := run(); err != nil {
 		slog.Error("fatal error", "error", err)
 		os.Exit(1)
@@ -72,6 +80,7 @@ func run() error {
 		"jwt_algorithm", config.JWT.Algorithm,
 		"cookies_enabled", config.Cookie.Enabled,
 		"pat_enabled", config.PAT.Enabled,
+		"registration", config.Registration.Mode,
 	)
 
 	warnBroadCookieDomain(logger, config)
@@ -137,6 +146,9 @@ func run() error {
 
 	// Initialize service
 	serviceOpts := []auth.ServiceOption{auth.WithRefreshReuseLeeway(config.Token.RefreshReuseLeeway)}
+	if config.Registration.Mode == registrationClosed {
+		serviceOpts = append(serviceOpts, auth.WithClosedRegistration())
+	}
 	if config.PAT.Enabled {
 		serviceOpts = append(serviceOpts, auth.WithPAT(patStore, auth.PATConfig{
 			MaxPerUser:    config.PAT.MaxPerUser,

@@ -17,6 +17,7 @@ Lightweight, embeddable authentication service for Go microservices.
 - **Personal access tokens** — opaque, revocable `psn_` tokens for machine clients
 - **OAuth sign-in** — Google (OIDC) and GitHub, PKCE and browser-bound state; a provider-verified email takes over an unclaimed password account
 - **Wallet sign-in** — Sign-In with Ethereum (EIP-4361) on EVM chains, email-less accounts
+- **Closed registration** — one setting stops sign-ups on every path; the operator adds users with a command
 - **Roles** — opaque strings in the JWT and the Verify response; authorization stays in your app
 - **Audit events** — sign-ins, sessions and PAT changes as structured log records ([docs/audit.md](docs/audit.md))
 - **Gateway-ready** — Traefik ForwardAuth, KrakenD JWKS, any OIDC-compatible gateway
@@ -156,6 +157,7 @@ Environment variables (prefix `PSINA_`). An empty value for a boolean (`PSINA_CO
 | `PSINA_JWT_PRIVATEKEYPATH` | _(empty)_ | Private key file path (no key = ephemeral, dev mode only) |
 | `PSINA_JWT_PRIVATEKEY` | _(empty)_ | Private key PEM (alternative to path) |
 | `PSINA_JWT_ALGORITHM` | `RS256` | JWT algorithm: `RS256` or `ES256` |
+| `PSINA_REGISTRATION_MODE` | `open` | `closed` refuses to create users: `Register` and a first OAuth or wallet sign-in; existing users sign in as before. Any other value, an empty one included, is a startup error. See [Closed Registration](#closed-registration) |
 | `PSINA_TOKEN_REFRESHREUSELEEWAY` | `10s` | Grace for duplicate refreshes of a just-rotated token; `0s` = strict |
 | `PSINA_COOKIE_ENABLED` | `false` | Enable HttpOnly refresh token cookies |
 | `PSINA_COOKIE_DOMAIN` | _(required if enabled)_ | Cookie domain. A domain broader than the service host (wallet domain, wallet URI or OAuth redirect URI host) logs one startup warning naming the scopes covered and the ones login/logout evicts; with no such host configured the check is skipped and logged once. Not an error: cross-subdomain SSO is legitimate |
@@ -183,7 +185,8 @@ Environment variables (prefix `PSINA_`). An empty value for a boolean (`PSINA_CO
 
 Or use config file (`-c config.yaml`). Keys are case-insensitive, and two
 spellings of one key are an error; a key with no value (YAML null) or an empty
-section (`{}`) keeps its defaults — an empty string `""` does not:
+section (`{}`) keeps its defaults — an empty string `""` does not, and for
+`registration` each of these is a startup error:
 
 ```yaml
 server:
@@ -195,6 +198,8 @@ db:
 jwt:
   privateKeyPath: "/etc/psina/jwt.pem"
   algorithm: ES256  # or RS256
+registration:
+  mode: open  # closed = no new users, see Closed Registration
 token:
   refreshReuseLeeway: 10s  # 0s = strict reuse detection
 cookie:
@@ -227,6 +232,78 @@ logger:
   level: info
   format: json
 ```
+
+## Closed Registration
+
+> **Check the image first.** psina v0.8 and older does not know this setting,
+> ignores it silently and keeps registration open.
+
+By default anyone who reaches psina can create an account. With
+`PSINA_REGISTRATION_MODE=closed` (or `registration.mode: closed`) psina creates
+no users: `Register` and a first OAuth or wallet sign-in are refused with
+`permission_denied`, "registration is closed". Existing users sign in, refresh
+and use their tokens as before.
+
+The refusal does not reveal who has an account. `Register` gives the same answer
+for every email, taken or not. An OAuth or wallet sign-in is refused only after
+the provider or the wallet's signature has proved who is asking, and an existing
+account that refuses the link gets the same answer as a missing one.
+
+### Before you close it
+
+Closing registration does not touch the accounts that already exist: whoever
+registered while it was open keeps signing in, also under an email you meant for
+somebody else. Look through them first, and delete the ones you do not recognize:
+
+```sql
+SELECT id, email, created_at FROM users ORDER BY created_at;  -- with db.tablePrefix: <prefix>users
+DELETE FROM users WHERE id = '...';  -- with its password, sessions and tokens
+```
+
+An access token issued to a deleted account still passes `Verify` until it
+expires, 15 minutes at most.
+
+After the restart, check that the startup log has `"registration":"closed"` (the
+`starting psina` record, at `logger.level` `info` or lower) and that `Register`
+is refused. The mode is read at startup, so registration stays open while any
+instance started without it is running.
+
+An empty `registration` section, a `mode` with no value and a misspelling after
+the word `registration` (`registration.mod`, `registrationMode`) are startup
+errors, in the environment too. A misspelling of that word itself
+(`registation.mode`) is ignored like any unknown setting and leaves registration
+open: the startup log shows it.
+
+### Adding a user
+
+`psina user create` writes a user to the database, whatever the mode. It reads
+the same configuration as the server, so run it in the server's container:
+
+```bash
+# Signs in with Google or GitHub: no password to hand over. The first sign-in
+# with this verified email links to the account.
+docker compose exec psina /psina user create friend@example.com
+
+# Signs in with a password: prints a generated one to pass on.
+PASSWORD=$(openssl rand -base64 18)
+echo "$PASSWORD" | docker compose exec -T psina /psina user create --password-stdin friend@example.com
+echo "$PASSWORD"
+```
+
+- The first form needs an OAuth provider and `oauth.autoLinkEmail` on;
+  otherwise the command refuses, since nobody could sign in to that account.
+- If the email is already taken, the command says so and changes nothing. That
+  account may not be the person's: anyone could register the email while
+  registration was open. Check when it was created before relying on it.
+- psina has no password change yet: the user keeps the password you pass on.
+  Prefer the first form where OAuth is on.
+- A first OAuth sign-in with the verified email of a password account drops that
+  password ([docs/audit.md](docs/audit.md#passworddropped)).
+- A wallet cannot be added this way: a wallet's account is created by its first
+  sign-in, which needs open registration.
+
+Library users pass `auth.WithClosedRegistration()` to `auth.NewService` and match
+`auth.ErrRegistrationClosed`.
 
 ## Security
 
@@ -276,6 +353,7 @@ siblings minted within the leeway.
 - [ ] Use PostgreSQL (`PSINA_DB_URL`) and run `atlas migrate apply` before each upgrade starts
 - [ ] Enable TLS termination (reverse proxy)
 - [ ] Behind a proxy, set `PSINA_SERVER_TRUSTEDPROXIES` to a network only the proxy and psina share, or audit records log the proxy's IP
+- [ ] Set `PSINA_REGISTRATION_MODE=closed` unless anyone may create an account
 - [ ] Set up rate limiting at the gateway (built-in limits are on the roadmap)
 - [ ] Ship audit events (`audit=true` records on stdout) to a log collector — see [docs/audit.md](docs/audit.md)
 

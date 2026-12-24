@@ -327,6 +327,9 @@ func (s *Service) resolveOAuthUser(ctx context.Context, provider string, info *o
 		return nil, oauthUserExisting, fmt.Errorf("get user by email: %w", err)
 	}
 
+	if s.registrationClosed {
+		return nil, oauthUserExisting, ErrRegistrationClosed
+	}
 	user, err = s.createOAuthUser(ctx, provider, info.ExternalID, email)
 	switch {
 	case err == nil:
@@ -380,7 +383,7 @@ func (s *Service) createOAuthUser(ctx context.Context, provider, externalID, ema
 // link an account between the two and leave the password beside the link.
 func (s *Service) linkOAuthUser(ctx context.Context, user *entity.User, provider, externalID, email string) (*entity.User, oauthUserOrigin, error) {
 	if s.oauthConfig.DisableAutoLinkEmail {
-		return nil, oauthUserExisting, &accountError{accountChange{userID: user.ID}, ErrOAuthLinkDisabled}
+		return nil, oauthUserExisting, s.linkRefused(user.ID, ErrOAuthLinkDisabled)
 	}
 
 	epoch, err := s.oauthIdentities.ClaimAccountWithOAuthIdentity(ctx, &entity.OAuthIdentity{
@@ -398,7 +401,7 @@ func (s *Service) linkOAuthUser(ctx context.Context, user *entity.User, provider
 	case err == nil:
 		return user, oauthUserLinked, nil
 	case errors.Is(err, store.ErrUserHasIdentity):
-		return nil, oauthUserExisting, &accountError{accountChange{userID: user.ID}, ErrOAuthAccountHasPassword}
+		return nil, oauthUserExisting, s.linkRefused(user.ID, ErrOAuthAccountHasPassword)
 	case errors.Is(err, store.ErrOAuthIdentityExists):
 		// A concurrent callback for the same provider account linked it first.
 		winner, err := s.oauthIdentityUser(ctx, provider, externalID)
@@ -406,6 +409,16 @@ func (s *Service) linkOAuthUser(ctx context.Context, user *entity.User, provider
 	default:
 		return nil, oauthUserExisting, fmt.Errorf("claim account: %w", err)
 	}
+}
+
+// linkRefused reports a refused auto-link. With registration closed it also
+// wraps ErrRegistrationClosed, the answer for an email without an account:
+// a different one would tell that the account exists. The audit log keeps cause.
+func (s *Service) linkRefused(userID string, cause error) error {
+	if s.registrationClosed {
+		cause = fmt.Errorf("%w: %w", ErrRegistrationClosed, cause)
+	}
+	return &accountError{accountChange{userID: userID}, cause}
 }
 
 // oauthIdentityUser loads the user linked to a provider account. Returns

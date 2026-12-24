@@ -44,6 +44,10 @@ var (
 	ErrPATNameTooLong        = errors.New("personal access token name is too long")
 	ErrPATExpiryInvalid      = errors.New("personal access token expiry is invalid")
 	ErrProviderNotConfigured = errors.New("no provider configured for request")
+	// ErrRegistrationClosed refuses to create a user (WithClosedRegistration).
+	// Register returns it before looking anything up, so it does not tell
+	// whether the email is taken.
+	ErrRegistrationClosed = errors.New("registration is closed")
 )
 
 // PAT defaults (applied by WithPAT for zero-value PATConfig fields).
@@ -107,6 +111,9 @@ type Service struct {
 	walletChallenges ChallengeStore
 	walletConfig     WalletConfig
 
+	// registrationClosed stops every sign-up path; see WithClosedRegistration.
+	registrationClosed bool
+
 	refreshReuseLeeway time.Duration
 	now                func() time.Time
 	// sleep waits d on the clock now reads (waitPastSecond); tests with a
@@ -144,6 +151,18 @@ func WithPAT(store PATStore, cfg PATConfig) ServiceOption {
 func WithRefreshReuseLeeway(d time.Duration) ServiceOption {
 	return func(s *Service) {
 		s.refreshReuseLeeway = max(d, 0)
+	}
+}
+
+// WithClosedRegistration stops the service from creating users: Register and a
+// first OAuth or wallet sign-in fail with ErrRegistrationClosed, while existing
+// users sign in as before. A first OAuth sign-in still links to an existing
+// account with the same verified email: that creates no user, and it is how an
+// account the operator created in the store gets its owner. A custom Provider
+// that creates users in Authenticate is not covered.
+func WithClosedRegistration() ServiceOption {
+	return func(s *Service) {
+		s.registrationClosed = true
 	}
 }
 
@@ -208,6 +227,11 @@ type RegisterResult struct {
 
 // Register creates a new user account and returns tokens.
 func (s *Service) Register(ctx context.Context, email, password string) (*RegisterResult, error) {
+	// Before any validation or lookup: the answer is the same for every input.
+	if s.registrationClosed {
+		return nil, ErrRegistrationClosed
+	}
+
 	// Normalize and validate email
 	email, err := NormalizeEmail(email)
 	if err != nil {

@@ -55,7 +55,7 @@ Password registration (`Register` RPC).
 
 | Field | Values |
 | ----- | ------ |
-| `reason` | `user_exists`, `invalid_email`, `password_too_short`, `password_too_long`, `no_password` (a takeover, see `password.dropped`, dropped the new password before the session was saved; the session is ended), `internal_error` |
+| `reason` | `registration_closed` (`registration.mode: closed`; nothing was validated or looked up), `user_exists`, `invalid_email`, `password_too_short`, `password_too_long`, `no_password` (a takeover, see `password.dropped`, dropped the new password before the session was saved; the session is ended), `internal_error` |
 
 A successful `register` is also the creation of the account; no `user.created`
 is written for it. A failed `register` with `user_id` (`internal_error`,
@@ -99,7 +99,7 @@ OAuth sign-in completion (`OAuthCallback` RPC). `GetOAuthURL` writes nothing.
 | `provider` | Provider name as the client sent it (`google`, `github`; cut to 256 bytes) |
 | `new_user` | Success only: `true` if this sign-in created the account |
 | `user_id` | On success; on `link_disabled` and `account_has_password` (the account the link targeted); on `internal_error` once the account was found |
-| `reason` | `invalid_request` (provider or redirect URI missing), `oauth_disabled`, `unknown_provider`, `redirect_uri_not_allowed`, `invalid_state` (unknown, expired, replayed or foreign state or browser binding), `exchange_failed` (provider refused the code, or provider outage), `email_missing`, `email_unverified`, `link_disabled` (an account with the email exists, `oauth.autoLinkEmail` is off), `account_has_password` (an account with the email holds a password and already has an OAuth or wallet link, so it is not auto-linked; see `password.dropped` for one without), `internal_error` |
+| `reason` | `invalid_request` (provider or redirect URI missing), `oauth_disabled`, `unknown_provider`, `redirect_uri_not_allowed`, `invalid_state` (unknown, expired, replayed or foreign state or browser binding), `exchange_failed` (provider refused the code, or provider outage), `email_missing`, `email_unverified`, `link_disabled` (an account with the email exists, `oauth.autoLinkEmail` is off), `account_has_password` (an account with the email holds a password and already has an OAuth or wallet link, so it is not auto-linked; see `password.dropped` for one without), `registration_closed` (no account with this email, and `registration.mode` is `closed`; the client gets this same answer for `link_disabled` and `account_has_password` in that mode), `internal_error` |
 
 ### `oauth.link`
 
@@ -167,7 +167,7 @@ nothing.
 | `chain` | Chain name as the client sent it (cut to 256 bytes) |
 | `new_user` | Success only: `true` if this sign-in created the account |
 | `user_id` | On success; on `internal_error` once the account was found or created |
-| `reason` | `invalid_request` (chain or address missing), `wallet_disabled`, `unsupported_chain`, `invalid_address`, `invalid_challenge` (unknown, expired or replayed nonce, a challenge for another chain or address, or a bad signature), `internal_error` |
+| `reason` | `invalid_request` (chain or address missing), `wallet_disabled`, `unsupported_chain`, `invalid_address`, `invalid_challenge` (unknown, expired or replayed nonce, a challenge for another chain or address, or a bad signature), `registration_closed` (a valid signature of a wallet without an account, and `registration.mode` is `closed`), `internal_error` |
 
 ### `user.created`
 
@@ -258,6 +258,8 @@ in that window.
   one record per proxied request would flood the log. PAT use is tracked in the
   token's `last_used_at` instead.
 - Successful `Refresh`: routine, every few minutes per session.
+- `psina user create`: an operator command with no client behind it; it prints the
+  new user's id.
 - `ListPersonalAccessTokens`, `GetOAuthURL`, `GetChallenge`: read-only or
   flow starts that change nothing.
 

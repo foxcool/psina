@@ -27,6 +27,7 @@ ansible-galaxy collection install community.docker
 | `psina_db_name` | `psina` | PostgreSQL database name |
 | `psina_jwt_private_key` | `""` | PEM content of the private key; required. An empty value fails the play before anything is written or started |
 | `psina_dev` | `false` | Sets `PSINA_DEV=true`: lets psina run with an ephemeral JWT key (tokens die on restart). Dev stands only; this is the one way to deploy without `psina_jwt_private_key` or with the default `psina_db_password` |
+| `psina_registration_mode` | `open` | `closed` = psina creates no users on any path; needs a psina image that knows the setting (v0.8 and older ignores it and stays open). Add a user from `psina_app_dir` with `docker compose exec psina /psina user create <email>`; see Closed Registration in the main README |
 | `psina_cookie_enabled` | `true` | Enable cookie-based token delivery |
 | `psina_cookie_domain` | `""` | Cookie domain (empty = exact match). A domain broader than the service host logs a startup warning naming the scopes it covers and evicts; see the main README |
 | `psina_cookie_secure` | `true` | Secure cookie flag |

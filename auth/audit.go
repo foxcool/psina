@@ -78,6 +78,8 @@ const (
 	reasonInternalError  = "internal_error"
 	// reasonUnknownToken is a refresh token that names no session.
 	reasonUnknownToken = "unknown_token"
+	// reasonRegistrationClosed is a sign-up refused by WithClosedRegistration.
+	reasonRegistrationClosed = "registration_closed"
 )
 
 // maxAuditValue caps a client-controlled value (User-Agent, provider or chain
@@ -221,6 +223,8 @@ func (h *Handler) writeAudit(ctx context.Context, req connect.AnyRequest, level 
 // registerFailureReason maps a Service.Register error to its audit reason.
 func registerFailureReason(err error) string {
 	switch {
+	case errors.Is(err, ErrRegistrationClosed):
+		return reasonRegistrationClosed
 	case errors.Is(err, ErrUserExists):
 		return "user_exists"
 	case errors.Is(err, ErrInvalidEmail):
@@ -278,6 +282,9 @@ func oauthFailureReason(err error) string {
 		return "link_disabled"
 	case errors.Is(err, ErrOAuthAccountHasPassword):
 		return "account_has_password"
+	// After the link refusals it may wrap: the log keeps the precise cause.
+	case errors.Is(err, ErrRegistrationClosed):
+		return reasonRegistrationClosed
 	default:
 		return reasonInternalError
 	}
@@ -294,6 +301,8 @@ func walletFailureReason(err error) string {
 		return "invalid_address"
 	case errors.Is(err, ErrWalletChallengeInvalid):
 		return "invalid_challenge"
+	case errors.Is(err, ErrRegistrationClosed):
+		return reasonRegistrationClosed
 	default:
 		return reasonInternalError
 	}

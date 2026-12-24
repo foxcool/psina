@@ -72,6 +72,9 @@ func (h *Handler) Register(
 	result, err := h.service.Register(ctx, req.Msg.Email, req.Msg.Password)
 	if err != nil {
 		h.auditFailure(ctx, req, auditEventRegister, registerFailureReason(err), accountAttrs(err)...)
+		if errors.Is(err, ErrRegistrationClosed) {
+			return nil, connect.NewError(connect.CodePermissionDenied, ErrRegistrationClosed)
+		}
 		if errors.Is(err, ErrUserExists) {
 			return nil, connect.NewError(connect.CodeAlreadyExists, err)
 		}
@@ -395,6 +398,9 @@ var errOAuthStateOrCode = errors.New("invalid oauth state or code")
 // errors are logged and reach the client without storage or provider detail.
 func oauthErrorToConnect(ctx context.Context, err error) *connect.Error {
 	switch {
+	// First: it may wrap a link refusal the client must not see (linkRefused).
+	case errors.Is(err, ErrRegistrationClosed):
+		return connect.NewError(connect.CodePermissionDenied, ErrRegistrationClosed)
 	case errors.Is(err, ErrOAuthDisabled):
 		return connect.NewError(connect.CodeUnimplemented, ErrOAuthDisabled)
 	case errors.Is(err, ErrOAuthProviderUnknown):
@@ -491,6 +497,8 @@ func walletErrorToConnect(ctx context.Context, err error) *connect.Error {
 		return connect.NewError(connect.CodeInvalidArgument, ErrWalletAddressInvalid)
 	case errors.Is(err, ErrWalletChallengeInvalid):
 		return connect.NewError(connect.CodeUnauthenticated, ErrWalletChallengeInvalid)
+	case errors.Is(err, ErrRegistrationClosed):
+		return connect.NewError(connect.CodePermissionDenied, ErrRegistrationClosed)
 	default:
 		return internalError(ctx, "wallet sign-in failed", err)
 	}

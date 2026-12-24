@@ -232,6 +232,11 @@ func (s *Service) resolveWalletUser(ctx context.Context, chain, addr string) (*e
 	if !errors.Is(err, store.ErrWalletIdentityNotFound) {
 		return nil, false, err
 	}
+	// Reached only with a valid signature, so just the wallet's owner learns
+	// that it has no account.
+	if s.registrationClosed {
+		return nil, false, ErrRegistrationClosed
+	}
 
 	id, err := uuid.NewV7()
 	if err != nil {

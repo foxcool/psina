@@ -86,12 +86,14 @@ func TestValidateConfig_OAuthIncomplete(t *testing.T) {
 		t.Run("google "+tt.name, func(t *testing.T) {
 			c := &Config{Dev: true}
 			c.JWT.Algorithm = "RS256"
+			c.Registration.Mode = registrationOpen
 			c.OAuth.Google = client
 			assert.ErrorContains(t, validateConfig(c), "oauth.google")
 		})
 		t.Run("github "+tt.name, func(t *testing.T) {
 			c := &Config{Dev: true}
 			c.JWT.Algorithm = "RS256"
+			c.Registration.Mode = registrationOpen
 			c.OAuth.GitHub = client
 			assert.ErrorContains(t, validateConfig(c), "oauth.github")
 		})
@@ -386,6 +388,7 @@ func TestValidateConfig_Logger(t *testing.T) {
 		t.Run(tt.level+"/"+tt.format, func(t *testing.T) {
 			c := &Config{Dev: true}
 			c.JWT.Algorithm = "RS256"
+			c.Registration.Mode = registrationOpen
 			c.Wallet.EVMChains = []string{"ethereum=1"}
 			c.Logger.Level, c.Logger.Format = tt.level, tt.format
 			err := validateConfig(c)

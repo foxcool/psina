@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"net/http"
 	"testing"
 	"time"
 
@@ -219,6 +220,69 @@ func TestHandler_ManageWithSessionCookie(t *testing.T) {
 		require.ErrorAs(t, err, &connectErr)
 		assert.Equal(t, connect.CodePermissionDenied, connectErr.Code())
 	})
+}
+
+// A request says whom the page shows; the management RPCs refuse it when
+// somebody else is signed in, and change nothing.
+func TestHandler_ManageForExpectedUser(t *testing.T) {
+	ctx := context.Background()
+
+	for name, tc := range map[string]struct {
+		expected string
+		refused  bool
+	}{
+		"not said":     {},
+		"the same":     {expected: "user-123"},
+		"another user": {expected: "user-456", refused: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			handler, jwt, _ := setupPATHandlerTest(t)
+			check := func(err error) {
+				t.Helper()
+				if tc.refused {
+					assert.Equal(t, connect.CodeUnauthenticated, connect.CodeOf(err))
+				} else {
+					assert.NoError(t, err)
+				}
+			}
+			say := func(header http.Header, expected string) {
+				header.Set("Authorization", "Bearer "+jwt)
+				if expected != "" {
+					header.Set("X-Expected-User-Id", expected)
+				}
+			}
+			list := func(expected string) ([]*authv1.PersonalAccessToken, error) {
+				req := connect.NewRequest(&authv1.ListPersonalAccessTokensRequest{})
+				say(req.Header(), expected)
+				resp, err := handler.ListPersonalAccessTokens(ctx, req)
+				if err != nil {
+					return nil, err
+				}
+				return resp.Msg.Pats, nil
+			}
+			seed, err := list("")
+			require.NoError(t, err)
+			require.Len(t, seed, 1)
+
+			_, err = list(tc.expected)
+			check(err)
+
+			create := connect.NewRequest(&authv1.CreatePersonalAccessTokenRequest{Name: "ci"})
+			say(create.Header(), tc.expected)
+			_, err = handler.CreatePersonalAccessToken(ctx, create)
+			check(err)
+
+			revoke := connect.NewRequest(&authv1.RevokePersonalAccessTokenRequest{Id: seed[0].Id})
+			say(revoke.Header(), tc.expected)
+			_, err = handler.RevokePersonalAccessToken(ctx, revoke)
+			check(err)
+
+			left, err := list("")
+			require.NoError(t, err)
+			require.Len(t, left, 1)
+			assert.Equal(t, tc.refused, left[0].Id == seed[0].Id)
+		})
+	}
 }
 
 // TestHandler_VerifyAcceptsPAT ensures the ForwardAuth path still accepts PATs

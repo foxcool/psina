@@ -240,7 +240,7 @@ Personal access token creation (`CreatePersonalAccessToken` RPC).
 | `name` | The token name; on failure as the client sent it (cut to 256 bytes) |
 | `expires_at` | Success, when the token expires: RFC 3339, UTC; absent for a token without expiry |
 | `user_id` | On success; on failure once the session was authenticated |
-| `reason` | `invalid_session` (missing, malformed, expired or unknown session token, or one issued before the account was taken over, see `password.dropped`), `pat_not_allowed` (a PAT was presented: PATs cannot manage PATs), `pat_disabled`, `name_required`, `name_too_long`, `invalid_expiry`, `limit_reached`, `internal_error` |
+| `reason` | `invalid_session` (missing, malformed, expired or unknown session token, one issued before the account was taken over, see `password.dropped`, or `X-Expected-User-Id` naming another user), `pat_not_allowed` (a PAT was presented: PATs cannot manage PATs), `pat_disabled`, `name_required`, `name_too_long`, `invalid_expiry`, `limit_reached`, `internal_error` |
 
 The token secret and its hash are never logged.
 

@@ -329,6 +329,12 @@ Management RPCs (create/list/revoke) require a session JWT — a PAT cannot
 mint, list, or revoke PATs, so a leaked token cannot escalate. Scopes are
 stored for forward compatibility but not enforced yet.
 
+A browser client may add `X-Expected-User-Id` with the id of the user its page
+shows. Tabs share the session cookie, so somebody else may have signed in
+meanwhile; the management RPCs then answer `unauthenticated` instead of acting
+for the new user. The header is optional and grants nothing. A gateway that
+answers CORS for a client on another origin has to allow it.
+
 ### Refresh Token Rotation
 
 psina implements [RFC 6819](https://datatracker.ietf.org/doc/html/rfc6819) refresh token rotation:

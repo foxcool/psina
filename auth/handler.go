@@ -594,11 +594,17 @@ func (h *Handler) RevokePersonalAccessToken(
 	return connect.NewResponse(&authv1.RevokePersonalAccessTokenResponse{Success: true}), nil
 }
 
+// expectedUserHeader optionally says whom the page shows. Browser tabs share
+// the session cookie, so a tab may not know yet that somebody else has signed
+// in. The header only refuses and grants nothing.
+const expectedUserHeader = "X-Expected-User-Id"
+
 // authenticateSession extracts the Bearer token from the request and resolves
 // the caller's claims. Only session (JWT) tokens are accepted: PATs cannot
 // manage PATs, so a leaked PAT cannot mint replacements or revoke siblings.
 // A token issued before the account was taken over is refused
-// (Service.verifySession).
+// (Service.verifySession). So is a request made for another user than the
+// signed-in one (expectedUserHeader).
 func (h *Handler) authenticateSession(ctx context.Context, header http.Header) (*entity.Claims, error) {
 	accessToken, err := h.accessToken(header)
 	if err != nil {
@@ -612,6 +618,10 @@ func (h *Handler) authenticateSession(ctx context.Context, header http.Header) (
 	claims, err := h.service.verifySession(ctx, accessToken)
 	if err != nil {
 		return nil, credentialErrorToConnect(ctx, err)
+	}
+	if expected := header.Get(expectedUserHeader); expected != "" && expected != claims.UserID {
+		// Unauthenticated makes the client ask who is signed in now.
+		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("another user is signed in"))
 	}
 
 	return claims, nil
